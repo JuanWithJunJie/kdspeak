@@ -1,0 +1,56 @@
+// Runs the voice off the main thread, so the page never freezes.
+const valid = (b) => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, ...b]));
+const build = valid([10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11]) ? "relaxed"
+  : valid([10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]) ? "simd" : "basic";
+
+let tts, current = 0;
+
+async function download(url) {
+  const cache = await caches.open("kdspeak-voices").catch(() => null);
+  const hit = await cache?.match(url);
+  if (hit) return new Uint8Array(await hit.arrayBuffer());
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Download failed (${response.status}): ${url}`);
+  const total = Number(response.headers.get("content-length")) || 0, parts = [];
+  let got = 0;
+  for (const reader = response.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    postMessage({ type: "progress", got: got += value.length, total });
+  }
+  const blob = new Blob(parts);
+  await cache?.put(url, new Response(blob)).catch(() => {});
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+const handle = {
+  async load({ model, config }) {
+    const bytes = typeof model === "string" ? await download(model) : new Uint8Array(await model.arrayBuffer());
+    const text = typeof config === "string" ? new TextDecoder().decode(await download(config)) : await config.text();
+    const wasm = await import(`./${build}/kdspeak.js`);
+    await wasm.default();
+    const next = new wasm.KDSpeak(bytes, text);
+    tts?.free();
+    tts = next;
+    postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
+  },
+  async speak({ id, text, speed, expressiveness }) {
+    current = id;
+    tts.speed = speed;
+    tts.expressiveness = expressiveness;
+    const count = tts.sentenceCount(text);
+    postMessage({ type: "plan", id, count, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
+    for (let i = 0; i < count; i++) {
+      await new Promise((r) => setTimeout(r)); // let a newer request or a stop in
+      if (current !== id) return;
+      const start = performance.now(), audio = tts.speakSentence(text, i);
+      postMessage({ type: "audio", id, audio, ms: performance.now() - start }, [audio.buffer]);
+    }
+    postMessage({ type: "done", id });
+  },
+  stop() { current = 0; },
+};
+
+onmessage = ({ data }) =>
+  Promise.resolve(handle[data.type](data)).catch((e) => postMessage({ type: "error", id: data.id, message: String(e?.message ?? e) }));

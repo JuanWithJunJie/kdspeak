@@ -1,0 +1,54 @@
+# Contributing to KDSpeak
+
+Thanks for your interest in KDSpeak. Bug reports, pronunciation fixes, tests, and documentation improvements are all welcome.
+
+## Setup
+
+KDSpeak needs Rust 1.94 or newer.
+
+```sh
+git clone https://github.com/kdjayakody/kdspeak.git
+cd kdspeak
+cargo test --release
+```
+
+To try the web demo locally:
+
+```sh
+cd web
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+## Rebuilding the WebAssembly files
+
+If you change anything under `src/`, rebuild the browser files before opening a pull request:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131
+./build.sh
+```
+
+This writes `web/relaxed`, `web/simd` and `web/basic`. Please commit the rebuilt files so the live demo stays in sync with the source.
+
+## Checking pronunciation
+
+`examples/compare.rs` reads a JSON list of `[text, expected phonemes]` pairs on stdin and prints any mismatches:
+
+```sh
+echo '[["ආයුබෝවන්", "ˈaːjubˌoːwən"]]' | cargo run --release --example compare
+```
+
+## Pull requests
+
+1. Look through the [open issues](https://github.com/kdjayakody/kdspeak/issues), especially those labeled `good first issue`, or open a new issue to discuss a larger change.
+2. Keep each pull request focused on one change.
+3. Add or update tests in `tests/` when you change the normalizer or the phoneme rules.
+4. Run `cargo test --release` and make sure it passes.
+5. Describe what changed and why in plain language.
+
+## Reporting pronunciation problems
+
+Open an issue with the exact input text, what you heard, and what you expected to hear. The phoneme output from the demo's Phonemes panel or from the `say` example helps a lot.

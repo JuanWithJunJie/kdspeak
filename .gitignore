@@ -1,0 +1,18 @@
+# Build output
+/target/
+
+# Audio generated while testing
+*.wav
+
+# Voice models (download separately)
+*.onnx
+*.onnx.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
