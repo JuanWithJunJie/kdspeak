@@ -2,7 +2,11 @@
 //! abbreviations, acronyms, and splitting into sentences.
 
 use crate::g2p::is_sinhala;
+use crate::ssml::{self, Piece};
 use std::collections::HashMap;
+
+/// Short pause after an in-sentence comma, in milliseconds.
+pub const COMMA_PAUSE_MS: u32 = 120;
 
 const UNITS: [&str; 20] = [
     "බින්දුව",
@@ -158,10 +162,30 @@ pub fn number(n: u64) -> String {
 
 fn digits(s: &str) -> String {
     s.chars()
-        .filter_map(|c| c.to_digit(10))
+        .filter_map(ascii_digit)
         .map(|d| UNITS[d as usize])
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Sinhala digits `෦`–`෯` map to ASCII `0`–`9`. Other characters stay as they are.
+pub fn sinhala_digit(c: char) -> Option<char> {
+    let n = (c as u32).checked_sub(0x0DE6)?;
+    (n <= 9).then_some(char::from(b'0' + n as u8))
+}
+
+fn ascii_digit(c: char) -> Option<u32> {
+    sinhala_digit(c).unwrap_or(c).to_digit(10)
+}
+
+fn is_digit(c: char) -> bool {
+    ascii_digit(c).is_some()
+}
+
+fn map_sinhala_digits(text: &str) -> String {
+    text.chars()
+        .map(|c| sinhala_digit(c).unwrap_or(c))
+        .collect()
 }
 
 const MONTHS: [&str; 12] = [
@@ -246,13 +270,18 @@ fn valid_date(day: u64, month: u64, year: u64) -> bool {
 
 fn read_uint(c: &[char], mut i: usize, max_digits: usize) -> Option<(u64, usize)> {
     let start = i;
-    while i < c.len() && c[i].is_ascii_digit() && i - start < max_digits {
+    while i < c.len() && is_digit(c[i]) && i - start < max_digits {
         i += 1;
     }
     if i == start {
         return None;
     }
-    let n = c[start..i].iter().collect::<String>().parse().ok()?;
+    let n = c[start..i]
+        .iter()
+        .map(|ch| sinhala_digit(*ch).unwrap_or(*ch))
+        .collect::<String>()
+        .parse()
+        .ok()?;
     Some((n, i))
 }
 
@@ -271,7 +300,7 @@ fn parse_date(c: &[char], start: usize) -> Option<(u64, u64, u64, usize)> {
     }
     let third_start = j + 1;
     let (d, k) = read_uint(c, third_start, 4)?;
-    if c.get(k).is_some_and(|ch| ch.is_ascii_digit()) {
+    if c.get(k).is_some_and(|ch| is_digit(*ch)) {
         return None;
     }
     let first_len = i - first_start;
@@ -328,7 +357,17 @@ fn numeral(s: &str) -> String {
         Some((w, f)) => (w, Some(f)),
         None => (s, None),
     };
-    let plain: String = whole.chars().filter(|c| *c != ',').collect();
+    let plain: String = whole
+        .chars()
+        .filter(|c| *c != ',')
+        .map(|c| sinhala_digit(c).unwrap_or(c))
+        .collect();
+    let fraction = fraction.map(|f| {
+        f.chars()
+            .map(|c| sinhala_digit(c).unwrap_or(c))
+            .collect::<String>()
+    });
+    let fraction = fraction.as_deref();
     // Phone numbers and codes are read digit by digit.
     let mut out = if (plain.len() > 1 && plain.starts_with('0')) || plain.len() > 12 {
         digits(&plain)
@@ -378,10 +417,14 @@ fn letter_name(c: char) -> &'static str {
 pub enum Token {
     Word(String),
     Mark(char),
+    /// Explicit silence from SSML `<break>`, in milliseconds.
+    Break(u32),
 }
 
 pub struct Normalizer {
     pub lexicon: HashMap<String, String>,
+    /// When true, unknown Latin tokens may be read as romanised Sinhala.
+    pub singlish: bool,
 }
 
 impl Default for Normalizer {
@@ -480,6 +523,7 @@ impl Default for Normalizer {
                 .iter()
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect(),
+            singlish: false,
         }
     }
 }
@@ -546,6 +590,22 @@ impl Normalizer {
 
     /// Tokens, plus the Latin words nobody taught us to say.
     pub fn tokens(&self, text: &str) -> (Vec<Token>, Vec<String>) {
+        let (mut out, mut unknown) = (Vec::new(), Vec::new());
+        for piece in ssml::expand(text) {
+            match piece {
+                Piece::Break(ms) => out.push(Token::Break(ms)),
+                Piece::Text(part) => {
+                    let mapped = map_sinhala_digits(&part);
+                    let (tokens, skipped) = self.tokens_plain(&mapped);
+                    out.extend(tokens);
+                    unknown.extend(skipped);
+                }
+            }
+        }
+        (out, unknown)
+    }
+
+    fn tokens_plain(&self, text: &str) -> (Vec<Token>, Vec<String>) {
         let c: Vec<char> = text.chars().collect();
         let (mut out, mut unknown) = (Vec::new(), Vec::new());
         let say = |out: &mut Vec<Token>, s: &str| {
@@ -572,7 +632,7 @@ impl Normalizer {
                     while j < c.len() && matches!(c[j], '.' | ' ' | '\u{a0}') {
                         j += 1;
                     }
-                    (j < c.len() && c[j].is_ascii_digit()).then_some(j)
+                    (j < c.len() && is_digit(c[j])).then_some(j)
                 });
             if let Some(j) = money {
                 say(&mut out, "රුපියල්");
@@ -580,7 +640,27 @@ impl Normalizer {
                 in_money = true;
                 continue;
             }
-            if ch.is_ascii_digit() {
+            if let Some((spoken, end)) = take_url(&c, i) {
+                say(&mut out, &spoken);
+                i = end;
+                continue;
+            }
+            if let Some((spoken, end)) = take_email(self, &c, i) {
+                say(&mut out, &spoken);
+                i = end;
+                continue;
+            }
+            if ch == '-' && c.get(i + 1).is_some_and(|d| is_digit(*d)) {
+                say(&mut out, "ඍණ");
+                i += 1;
+                continue;
+            }
+            if is_digit(ch) {
+                if let Some((spoken, end)) = take_phone(&c, start) {
+                    say(&mut out, &spoken);
+                    i = end;
+                    continue;
+                }
                 if let Some((day, month, year, end)) = parse_date(&c, start) {
                     say(&mut out, &speak_date(day, month, year));
                     i = end;
@@ -691,6 +771,18 @@ impl Normalizer {
                         }
                     }
                 }
+                if time.is_none() && cents.is_none() && !several {
+                    if let Some((frac, end)) = take_fraction(&c, start, i) {
+                        say(&mut out, &frac);
+                        i = end;
+                        continue;
+                    }
+                    if let Some((range, end)) = take_range(&c, start, i) {
+                        say(&mut out, &range);
+                        i = end;
+                        continue;
+                    }
+                }
                 say(&mut out, &spoken);
                 if time.is_some() {
                     if let Some((spoken_part, end)) = latin_day_part(&c, i) {
@@ -742,6 +834,14 @@ impl Normalizer {
                     say(&mut out, v);
                 } else if s.len() <= 6 && s.chars().all(|x| x.is_ascii_uppercase()) {
                     s.chars().for_each(|x| say(&mut out, letter_name(x)));
+                } else if matches!(s.as_str(), "x" | "X") {
+                    say(&mut out, "ගුණ කිරීම");
+                } else if self.singlish {
+                    if let Some(spoken) = singlish_word(&s) {
+                        say(&mut out, spoken);
+                    } else {
+                        unknown.push(s);
+                    }
                 } else {
                     unknown.push(s);
                 }
@@ -777,6 +877,19 @@ impl Normalizer {
             if ch == '=' {
                 say(&mut out, "සමානයි")
             }
+            if matches!(ch, '×' | '*' | 'x' | 'X')
+                && (i == 0 || !c[i - 1].is_ascii_alphabetic())
+                && c.get(i + 1).is_none_or(|n| !n.is_ascii_alphabetic())
+            {
+                say(&mut out, "ගුණ කිරීම");
+            }
+            if ch == '/' {
+                let prev_digit = i > 0 && is_digit(c[i - 1]);
+                let next_digit = c.get(i + 1).is_some_and(|n| is_digit(*n));
+                if !(prev_digit && next_digit) {
+                    say(&mut out, "බෙදීම");
+                }
+            }
             i += 1;
         }
         (out, unknown)
@@ -796,6 +909,7 @@ pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
                 words >= HARD
             }
             Token::Mark('.' | '?' | '!' | '\n') => true,
+            Token::Break(_) => true,
             Token::Mark(_) => words >= SOFT,
         };
         now.push(t);
@@ -812,7 +926,8 @@ pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
 /// Silence after a spoken sentence, in milliseconds.
 pub fn pause_ms(sentence: &[Token]) -> u32 {
     match sentence.last() {
-        Some(Token::Mark(',' | ';' | ':')) => 120,
+        Some(Token::Mark(',' | ';' | ':')) => COMMA_PAUSE_MS,
+        Some(Token::Break(ms)) => *ms,
         Some(Token::Mark('?' | '!')) => 320,
         Some(Token::Mark('\n')) => 450,
         _ => 220,
@@ -889,4 +1004,230 @@ fn take_unit(c: &[char], i: usize) -> Option<(&'static str, usize)> {
         _ => return None,
     };
     Some((spoken, j))
+}
+
+fn skip_spaces(c: &[char], mut i: usize) -> usize {
+    while c.get(i) == Some(&' ') {
+        i += 1;
+    }
+    i
+}
+
+fn take_fraction(c: &[char], start: usize, after_first: usize) -> Option<(String, usize)> {
+    if start > 0 && c[start - 1] == '/' {
+        return None;
+    }
+    let slash = skip_spaces(c, after_first);
+    if c.get(slash) != Some(&'/') {
+        return None;
+    }
+    let denom_at = skip_spaces(c, slash + 1);
+    let (den, end) = read_uint(c, denom_at, 6)?;
+    if den == 0 || c.get(end).is_some_and(|ch| is_digit(*ch) || *ch == '/') {
+        return None;
+    }
+    let num: u64 = c[start..after_first]
+        .iter()
+        .filter(|ch| **ch != ',')
+        .map(|ch| sinhala_digit(*ch).unwrap_or(*ch))
+        .collect::<String>()
+        .parse()
+        .ok()?;
+    Some((speak_fraction(num, den), end))
+}
+
+fn speak_fraction(num: u64, den: u64) -> String {
+    match (num, den) {
+        (1, 2) => "අඩ".into(),
+        (1, 4) => "කාල".into(),
+        (3, 4) => "තුන්කාල්".into(),
+        _ => format!("{} බෙදීම {}", number(num), number(den)),
+    }
+}
+
+fn take_range(c: &[char], start: usize, after_first: usize) -> Option<(String, usize)> {
+    let dash = skip_spaces(c, after_first);
+    if !matches!(c.get(dash), Some('-' | '–' | '—')) {
+        return None;
+    }
+    let second_at = skip_spaces(c, dash + 1);
+    let (b, end) = read_uint(c, second_at, 12)?;
+    if c.get(end).is_some_and(|ch| matches!(ch, '-' | '/' | '.'))
+        && c.get(end + 1).is_some_and(|ch| is_digit(*ch))
+    {
+        return None;
+    }
+    let a: u64 = c[start..after_first]
+        .iter()
+        .filter(|ch| **ch != ',')
+        .map(|ch| sinhala_digit(*ch).unwrap_or(*ch))
+        .collect::<String>()
+        .parse()
+        .ok()?;
+    Some((format!("{}ේ සිට {} දක්වා", number(a), number(b)), end))
+}
+
+fn take_phone(c: &[char], start: usize) -> Option<(String, usize)> {
+    if c.get(start) != Some(&'0') {
+        return None;
+    }
+    let mut i = start;
+    let mut digits_only = String::new();
+    let mut saw_sep = false;
+    while i < c.len() {
+        if is_digit(c[i]) {
+            digits_only.push(sinhala_digit(c[i]).unwrap_or(c[i]));
+            i += 1;
+            continue;
+        }
+        if matches!(c[i], '-' | ' ')
+            && c.get(i + 1).is_some_and(|ch| is_digit(*ch))
+            && !digits_only.is_empty()
+        {
+            saw_sep = true;
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if !saw_sep || !(9..=11).contains(&digits_only.len()) {
+        return None;
+    }
+    Some((digits(&digits_only), i))
+}
+
+fn take_email(normalizer: &Normalizer, c: &[char], start: usize) -> Option<(String, usize)> {
+    if !(c[start].is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut i = start;
+    while c
+        .get(i)
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '+' | '-'))
+    {
+        i += 1;
+    }
+    if c.get(i) != Some(&'@') || i == start {
+        return None;
+    }
+    let local: String = c[start..i].iter().collect();
+    i += 1;
+    let domain_start = i;
+    while c
+        .get(i)
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-'))
+    {
+        i += 1;
+    }
+    if i == domain_start || !c[domain_start..i].contains(&'.') {
+        return None;
+    }
+    let domain: String = c[domain_start..i].iter().collect();
+    Some((
+        format!(
+            "{} ඇට් {}",
+            speak_address_part(normalizer, &local),
+            speak_address_part(normalizer, &domain)
+        ),
+        i,
+    ))
+}
+
+fn take_url(c: &[char], start: usize) -> Option<(String, usize)> {
+    let rest: String = c[start..].iter().collect::<String>().to_ascii_lowercase();
+    let scheme = if rest.starts_with("https://") {
+        "https"
+    } else if rest.starts_with("http://") {
+        "http"
+    } else {
+        return None;
+    };
+    let mut i = start + scheme.len() + 3;
+    while c.get(i).is_some_and(|ch| {
+        ch.is_ascii_alphanumeric()
+            || matches!(ch, '.' | '/' | '-' | '_' | '?' | '=' | '&' | '%' | '#')
+    }) {
+        i += 1;
+    }
+    let url: String = c[start..i].iter().collect();
+    let spoken = url
+        .replace("://", " ")
+        .replace(['/', '.', '-', '_', '?', '=', '&', '%', '#'], " ");
+    let mut parts = Vec::new();
+    for word in spoken.split_whitespace() {
+        if word.eq_ignore_ascii_case("https") {
+            parts.push("එච් ටී ටී පී එස්".into());
+        } else if word.eq_ignore_ascii_case("http") {
+            parts.push("එච් ටී ටී පී".into());
+        } else if word.chars().all(|ch| ch.is_ascii_digit()) {
+            parts.push(digits(word));
+        } else {
+            parts.push(spell_latin(word));
+        }
+    }
+    Some((parts.join(" "), i))
+}
+
+fn speak_address_part(normalizer: &Normalizer, part: &str) -> String {
+    part.split(['.', '_', '+', '-'])
+        .filter(|s| !s.is_empty())
+        .map(|chunk| {
+            if let Some(spoken) = normalizer
+                .lexicon
+                .get(chunk)
+                .or_else(|| normalizer.lexicon.get(&chunk.to_lowercase()))
+            {
+                spoken.clone()
+            } else if chunk.chars().all(|ch| ch.is_ascii_digit()) {
+                digits(chunk)
+            } else {
+                spell_latin(chunk)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ඩොට් ")
+}
+
+fn spell_latin(word: &str) -> String {
+    word.chars()
+        .map(|ch| {
+            if ch.is_ascii_alphabetic() {
+                letter_name(ch).to_string()
+            } else if let Some(d) = ascii_digit(ch) {
+                UNITS[d as usize].to_string()
+            } else {
+                String::new()
+            }
+        })
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn singlish_word(word: &str) -> Option<&'static str> {
+    Some(match word.to_ascii_lowercase().as_str() {
+        "ayubowan" | "ayubovan" => "ආයුබෝවන්",
+        "kohomada" => "කොහොමද",
+        "bohoma" => "බොහොම",
+        "sthuthi" | "stuti" | "istuti" => "ස්තූතියි",
+        "mama" => "මම",
+        "oya" | "oyaa" => "ඔයා",
+        "api" => "අපි",
+        "hari" => "හරි",
+        "naha" | "nae" => "නැහැ",
+        "ow" | "owu" => "ඔව්",
+        "mokada" => "මොකද",
+        "koheda" => "කොහෙද",
+        "gedara" => "ගෙදර",
+        "lassanai" | "lassanayi" => "ලස්සනයි",
+        "suba" => "සුබ",
+        "udasanak" | "udesanak" => "උදෑසනක්",
+        "rata" => "රට",
+        "sinhala" => "සිංහල",
+        "katha" | "kata" => "කතා",
+        "karanna" => "කරන්න",
+        "enawa" => "එනවා",
+        "yanawa" => "යනවා",
+        _ => return None,
+    })
 }

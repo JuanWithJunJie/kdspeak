@@ -16,6 +16,7 @@ Options:
   --expressiveness <value>  Piper expressiveness from 0 to 1
   --volume <value>          Loudness (default 1.0; 0 is silence)
   --lexicon <file.json>     Extra pronunciations as a JSON object
+  --singlish                Read unknown Latin words as romanised Sinhala
   --help                    Show this help
 
 TEXT is the Sinhala (or mixed) text to speak. Use - or omit TEXT to read it from stdin.
@@ -35,6 +36,7 @@ struct Args {
     expressiveness: Option<f32>,
     volume: Option<f32>,
     lexicon: Option<String>,
+    singlish: bool,
 }
 
 fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -42,6 +44,7 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut expressiveness = None;
     let mut volume = None;
     let mut lexicon = None;
+    let mut singlish = false;
     let mut positional = Vec::new();
     let mut args = raw.into_iter();
     while let Some(arg) = args.next() {
@@ -78,6 +81,7 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--lexicon" => {
                 lexicon = Some(args.next().ok_or("--lexicon needs a file path")?);
             }
+            "--singlish" => singlish = true,
             other if other.starts_with("--speed=") => {
                 let value = &other["--speed=".len()..];
                 speed = Some(
@@ -125,6 +129,7 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
         expressiveness,
         volume,
         lexicon,
+        singlish,
     })
 }
 
@@ -172,6 +177,9 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(path) = parsed.lexicon {
         tts.normalizer
             .load_lexicon_json(&fs::read_to_string(path)?)?;
+    }
+    if parsed.singlish {
+        tts.set_singlish(true);
     }
     let text = read_text(&parsed.text)?;
     let to_stdout = parsed.out == "-";

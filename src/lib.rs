@@ -22,6 +22,7 @@
 pub mod engine;
 pub mod g2p;
 pub mod normalize;
+pub mod ssml;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
@@ -130,6 +131,32 @@ mod wasm {
         #[wasm_bindgen(js_name = loadLexicon)]
         pub fn load_lexicon(&mut self, json: &str) -> Result<usize, String> {
             self.0.normalizer.load_lexicon_json(json)
+        }
+
+        /// Read unknown Latin words as romanised Sinhala when `on` is true.
+        #[wasm_bindgen(setter, js_name = singlish)]
+        pub fn set_singlish(&mut self, on: bool) {
+            self.0.set_singlish(on);
+        }
+
+        /// Spoken words of sentence `index`, for highlighting in the demo.
+        #[wasm_bindgen(js_name = sentenceText)]
+        pub fn sentence_text(&self, text: &str, index: usize) -> String {
+            self.0
+                .plan(text)
+                .0
+                .get(index)
+                .map(|sentence| {
+                    sentence
+                        .iter()
+                        .filter_map(|token| match token {
+                            crate::normalize::Token::Word(word) => Some(word.as_str()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default()
         }
     }
 }

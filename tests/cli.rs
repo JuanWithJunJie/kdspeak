@@ -71,6 +71,7 @@ fn help_lists_flags() {
     assert!(stdout.contains("--expressiveness"));
     assert!(stdout.contains("--volume"));
     assert!(stdout.contains("--lexicon"));
+    assert!(stdout.contains("--singlish"));
     assert!(stdout.contains("--help"));
     assert!(stdout.contains("stdout"));
 }
@@ -91,6 +92,7 @@ fn kdspeak_help_lists_flags() {
     assert!(stdout.contains("--speed"));
     assert!(stdout.contains("--volume"));
     assert!(stdout.contains("--lexicon"));
+    assert!(stdout.contains("--singlish"));
 }
 
 #[test]
