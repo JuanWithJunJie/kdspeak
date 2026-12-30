@@ -59,3 +59,10 @@ fn unknown_flag_is_rejected() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("unknown option --loud"));
 }
+
+#[test]
+fn help_mentions_stdin() {
+    let out = say().arg("--help").output().expect("run say --help");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("stdin"));
+}

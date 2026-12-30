@@ -13,7 +13,7 @@ Options:
   --expressiveness <value>  Piper expressiveness from 0 to 1
   --help                    Show this help
 
-TEXT is the Sinhala (or mixed) text to speak.
+TEXT is the Sinhala (or mixed) text to speak. Use - or omit TEXT to read it from stdin.
 OUT.wav is the output path. Use - to write the WAV to stdout.
 
 The EXPRESSIVENESS environment variable is still read when --expressiveness is omitted.
@@ -75,17 +75,28 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
             other => positional.push(other.to_string()),
         }
     }
-    let [model, config, text, out] = positional.as_slice() else {
-        return Err(USAGE.into());
+    let (model, config, text, out) = match positional.as_slice() {
+        [model, config, text, out] => (model.clone(), config.clone(), text.clone(), out.clone()),
+        [model, config, out] => (model.clone(), config.clone(), "-".into(), out.clone()),
+        _ => return Err(USAGE.into()),
     };
     Ok(Args {
-        model: model.clone(),
-        config: config.clone(),
-        text: text.clone(),
-        out: out.clone(),
+        model,
+        config,
+        text,
+        out,
         speed,
         expressiveness,
     })
+}
+
+fn read_text(text: &str) -> Result<String, Box<dyn std::error::Error>> {
+    if text != "-" {
+        return Ok(text.to_string());
+    }
+    let mut buf = String::new();
+    io::Read::read_to_string(&mut io::stdin(), &mut buf)?;
+    Ok(buf)
 }
 
 fn wav_bytes(sample_rate: u32, audio: &[f32]) -> Vec<u8> {
@@ -130,13 +141,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else if let Ok(e) = env::var("EXPRESSIVENESS") {
         tts.expressiveness = Some(e.parse()?);
     }
+    let text = read_text(&parsed.text)?;
     let to_stdout = parsed.out == "-";
     let mut log: Box<dyn Write> = if to_stdout {
         Box::new(io::stderr())
     } else {
         Box::new(io::stdout())
     };
-    let (plan, skipped) = tts.plan(&parsed.text);
+    let (plan, skipped) = tts.plan(&text);
     for s in &plan {
         writeln!(log, "{}", tts.ipa(s))?;
     }
@@ -144,7 +156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         writeln!(log, "skipped (add to the lexicon): {skipped:?}")?;
     }
     let start = Instant::now();
-    let audio = tts.synthesize(&parsed.text)?;
+    let audio = tts.synthesize(&text)?;
     let (took, long) = (
         start.elapsed().as_secs_f32(),
         audio.len() as f32 / tts.sample_rate as f32,
@@ -198,5 +210,14 @@ mod tests {
     #[test]
     fn help_is_requested() {
         assert_eq!(parse(&["--help"]).unwrap_err(), "help");
+    }
+
+    #[test]
+    fn dash_or_omitted_text_means_stdin() {
+        let dashed = parse(&["voice.onnx", "voice.onnx.json", "-", "out.wav"]).unwrap();
+        assert_eq!(dashed.text, "-");
+        let omitted = parse(&["voice.onnx", "voice.onnx.json", "out.wav"]).unwrap();
+        assert_eq!(omitted.text, "-");
+        assert_eq!(omitted.out, "out.wav");
     }
 }
