@@ -15,7 +15,11 @@ fn say_bin() -> PathBuf {
         assert!(
             path.exists(),
             "build the example first: cargo build --example say{}",
-            if cfg!(debug_assertions) { "" } else { " --release" }
+            if cfg!(debug_assertions) {
+                ""
+            } else {
+                " --release"
+            }
         );
         path
     })
