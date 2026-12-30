@@ -163,6 +163,8 @@ struct Saved {
     expressiveness: Option<f32>,
     singlish: bool,
     spell_unknown: bool,
+    lexicon: std::collections::HashMap<String, String>,
+    phonemes: std::collections::HashMap<String, String>,
 }
 
 fn save_state(tts: &Tts) -> Saved {
@@ -173,6 +175,8 @@ fn save_state(tts: &Tts) -> Saved {
         expressiveness: tts.expressiveness,
         singlish: tts.normalizer.singlish,
         spell_unknown: tts.normalizer.spell_unknown,
+        lexicon: tts.normalizer.lexicon.clone(),
+        phonemes: tts.normalizer.phonemes.clone(),
     }
 }
 
@@ -183,6 +187,8 @@ fn restore_state(tts: &mut Tts, saved: Saved) {
     tts.expressiveness = saved.expressiveness;
     tts.set_singlish(saved.singlish);
     tts.set_spell_unknown(saved.spell_unknown);
+    tts.normalizer.lexicon = saved.lexicon;
+    tts.normalizer.phonemes = saved.phonemes;
 }
 
 fn speak(tts: &mut Tts, body: &[u8]) -> Vec<u8> {

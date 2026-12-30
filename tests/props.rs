@@ -50,7 +50,14 @@ fn long_digit_strings_are_stable() {
 #[test]
 fn empty_and_ssml_fragments_return() {
     let normalizer = Normalizer::default();
-    for text in ["", "   ", "<speak>", "<speak><break", "<speak><emphasis>මම"] {
+    for text in [
+        "",
+        "   ",
+        "<speak>",
+        "<speak><break",
+        "<speak><emphasis>මම",
+        "<speak><emphasis><break time='100ms'/>මම</emphasis></speak>",
+    ] {
         let (tokens, _) = normalizer.tokens(text);
         let _ = sentences(tokens);
     }
