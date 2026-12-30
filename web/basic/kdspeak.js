@@ -143,10 +143,38 @@ export class KDSpeak {
         return ret >>> 0;
     }
     /**
+     * Spoken words of sentence `index`, for highlighting in the demo.
+     * @param {string} text
+     * @param {number} index
+     * @returns {string}
+     */
+    sentenceText(text, index) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const val2 = +index;
+            const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.kdspeak_sentenceText(this.__wbg_ptr, ptr0, len0, val2);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * @param {number} v
      */
     set expressiveness(v) {
         wasm.kdspeak_set_expressiveness(this.__wbg_ptr, v);
+    }
+    /**
+     * Read unknown Latin words as romanised Sinhala when `on` is true.
+     * @param {boolean} on
+     */
+    set singlish(on) {
+        wasm.kdspeak_set_singlish(this.__wbg_ptr, on);
     }
     /**
      * @param {number} v

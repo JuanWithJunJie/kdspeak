@@ -45,18 +45,20 @@ const handle = {
     tts = next;
     postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
   },
-  async speak({ id, text, speed, expressiveness, volume }) {
+  async speak({ id, text, speed, expressiveness, volume, singlish }) {
     current = id;
     tts.speed = speed;
     tts.expressiveness = expressiveness;
     tts.volume = volume ?? 1;
+    tts.singlish = !!singlish;
     const count = tts.sentenceCount(text);
-    postMessage({ type: "plan", id, count, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
+    const sentences = Array.from({ length: count }, (_, i) => tts.sentenceText(text, i));
+    postMessage({ type: "plan", id, count, sentences, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
     for (let i = 0; i < count; i++) {
       await new Promise((r) => setTimeout(r)); // let a newer request or a stop in
       if (current !== id) return;
       const start = performance.now(), audio = tts.speakSentence(text, i);
-      postMessage({ type: "audio", id, audio, pause: tts.sentencePause(text, i), ms: performance.now() - start }, [audio.buffer]);
+      postMessage({ type: "audio", id, index: i, audio, pause: tts.sentencePause(text, i), ms: performance.now() - start }, [audio.buffer]);
     }
     postMessage({ type: "done", id });
   },
@@ -71,6 +73,10 @@ const handle = {
   loadLexicon({ json }) {
     if (!tts) throw new Error("voice is not loaded");
     tts.loadLexicon(json);
+  },
+  setSinglish({ on }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.singlish = !!on;
   },
   stop() { current = 0; },
 };
