@@ -70,10 +70,12 @@ fn help_lists_flags() {
     assert!(stdout.contains("--speed"));
     assert!(stdout.contains("--expressiveness"));
     assert!(stdout.contains("--volume"));
+    assert!(stdout.contains("--pitch"));
     assert!(stdout.contains("--lexicon"));
     assert!(stdout.contains("--singlish"));
     assert!(stdout.contains("--help"));
     assert!(stdout.contains("stdout"));
+    assert!(stdout.contains("serve"));
 }
 
 #[test]
@@ -91,8 +93,35 @@ fn kdspeak_help_lists_flags() {
     assert!(stdout.contains("usage: kdspeak"));
     assert!(stdout.contains("--speed"));
     assert!(stdout.contains("--volume"));
+    assert!(stdout.contains("--pitch"));
     assert!(stdout.contains("--lexicon"));
     assert!(stdout.contains("--singlish"));
+    assert!(stdout.contains("serve"));
+}
+
+#[test]
+fn serve_help_succeeds() {
+    let out = kdspeak()
+        .args(["serve", "--help"])
+        .output()
+        .expect("run kdspeak serve --help");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("POST /speak"));
+}
+
+#[test]
+fn invalid_speak_json_is_rejected() {
+    assert_eq!(kdspeak::serve::request_error_status(b"{"), Some(400));
+    assert_eq!(kdspeak::serve::request_error_status(b"{}"), Some(400));
+    assert_eq!(
+        kdspeak::serve::request_error_status(br#"{"text":"hello"}"#),
+        None
+    );
 }
 
 #[test]

@@ -28,6 +28,11 @@ pub mod ssml;
 pub mod cli;
 pub mod wav;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ffi;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod serve;
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use crate::engine::Tts;
@@ -57,6 +62,11 @@ mod wasm {
         #[wasm_bindgen(setter)]
         pub fn set_volume(&mut self, v: f32) {
             self.0.volume = v;
+        }
+
+        #[wasm_bindgen(setter)]
+        pub fn set_pitch(&mut self, v: f32) {
+            self.0.pitch = v;
         }
 
         #[wasm_bindgen(setter)]

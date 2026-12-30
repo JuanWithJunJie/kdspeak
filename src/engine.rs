@@ -39,6 +39,8 @@ pub struct Tts {
     pub expressiveness: Option<f32>,
     /// Speaker index for multi-speaker voices. Single-speaker voices use 0.
     pub voice: i32,
+    /// 1.0 = unchanged. tiny-voca maps this onto `pitch_shift`; Piper resamples the waveform.
+    pub pitch: f32,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -115,6 +117,7 @@ impl Tts {
             volume: 1.0,
             expressiveness: None,
             voice: 0,
+            pitch: 1.0,
         })
     }
 
@@ -246,7 +249,10 @@ impl Tts {
                         NdTensor::from_data([1], vec![self.voice]).into(),
                     ),
                     (self.node("speed")?, one(speed).into()),
-                    (self.node("pitch_shift")?, one(0.0).into()),
+                    (
+                        self.node("pitch_shift")?,
+                        one(pitch_shift(self.pitch)).into(),
+                    ),
                     (self.node("pitch_range")?, one(1.0).into()),
                 ])
             }
@@ -279,6 +285,10 @@ impl Tts {
                 .iter_mut()
                 .for_each(|v| *v = (*v * volume).clamp(-1.0, 1.0));
         }
+        // Piper has no pitch input. Resample, then stretch back to the original length.
+        if matches!(self.kind, Kind::Piper { .. }) {
+            audio = shift_pitch(&audio, self.pitch);
+        }
         Ok(audio)
     }
 
@@ -292,6 +302,43 @@ impl Tts {
         }
         Ok(out)
     }
+}
+
+/// tiny-voca `pitch_shift` is added to log F0. `ln(pitch)` keeps 1.0 unchanged.
+pub fn pitch_shift(pitch: f32) -> f32 {
+    pitch.clamp(0.5, 2.0).ln()
+}
+
+/// Raise or lower pitch while keeping duration. Linear resampling is a documented
+/// quality tradeoff: formants move with the pitch.
+pub fn shift_pitch(audio: &[f32], pitch: f32) -> Vec<f32> {
+    let pitch = pitch.clamp(0.5, 2.0);
+    if audio.is_empty() || (pitch - 1.0).abs() < 0.001 {
+        return audio.to_vec();
+    }
+    let pitched_len = ((audio.len() as f32) / pitch).round().max(1.0) as usize;
+    let pitched = resample(audio, pitched_len);
+    resample(&pitched, audio.len())
+}
+
+fn resample(input: &[f32], out_len: usize) -> Vec<f32> {
+    if input.is_empty() || out_len == 0 {
+        return Vec::new();
+    }
+    if input.len() == 1 || out_len == 1 {
+        return vec![input[0]; out_len];
+    }
+    let scale = (input.len() - 1) as f32 / (out_len - 1) as f32;
+    (0..out_len)
+        .map(|i| {
+            let src = i as f32 * scale;
+            let j = src.floor() as usize;
+            let frac = src - j as f32;
+            let a = input[j.min(input.len() - 1)];
+            let b = input[(j + 1).min(input.len() - 1)];
+            a + (b - a) * frac
+        })
+        .collect()
 }
 
 /// Scale PCM samples by `volume`, clamped to 0.0–2.0. Used by tests and callers

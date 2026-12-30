@@ -24,4 +24,7 @@ if (!source.includes("synthesize(text, options = {})")) {
 if (!source.includes("client.speak(text, options)")) {
   fail("synthesize must be built on the streaming speak method");
 }
+if (!types.includes("pitch: number")) {
+  fail("engine types must declare pitch");
+}
 console.log("js package checks passed");

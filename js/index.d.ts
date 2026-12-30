@@ -4,6 +4,7 @@ export interface KDSpeakEngine {
   readonly sampleRate: number;
   speed: number;
   volume: number;
+  pitch: number;
   expressiveness: number;
   singlish: boolean;
   synthesize(text: string): Float32Array;
@@ -30,6 +31,7 @@ export interface SpeakOptions {
   id?: number;
   speed?: number;
   volume?: number;
+  pitch?: number;
   expressiveness?: number;
   singlish?: boolean;
   onChunk?: (audio: Float32Array, pauseMs: number) => void;

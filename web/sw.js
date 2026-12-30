@@ -1,4 +1,4 @@
-const CACHE = "kdspeak-shell-v1";
+const CACHE = "kdspeak-shell-v2";
 const SHELL = [
   "./",
   "./index.html",

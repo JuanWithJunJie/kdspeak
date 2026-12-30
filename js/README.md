@@ -12,6 +12,7 @@ const config = await (await fetch("si_LK-dilu-medium.onnx.json")).text();
 const tts = await createEngine({ model, config, wasmBase: "../web" });
 tts.speed = 1;
 tts.volume = 1;
+tts.pitch = 1;
 const samples = tts.synthesize("ආයුබෝවන්");
 ```
 
