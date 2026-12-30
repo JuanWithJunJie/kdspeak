@@ -23,3 +23,8 @@ jobs:
       - run: cargo build --release --locked --example say --bins
       - run: cargo test --release --locked --all-targets
       - run: cargo doc --no-deps --locked
+      - name: Build the C example
+        run: |
+          cargo build --release --locked
+          cc -I include examples/c/speak.c -L target/release -lkdspeak -Wl,-rpath,$PWD/target/release -o /tmp/kdspeak-speak
+          python3 -c "import sys; sys.path.insert(0,'python'); import kdspeak; print(kdspeak._library_path())"

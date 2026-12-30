@@ -9,14 +9,15 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Pure Rust engine.** The ONNX voice runs on [RTen](https://github.com/robertknight/rten), so there is no Python or native library to install.
 - **Browser and native.** The same code builds to WebAssembly for the web and to a normal library or command-line tool.
 - **On-device and offline-first.** After the voice is downloaded once, the browser keeps it in its cache and synthesis happens locally.
-- **Sinhala text normalizer.** Numbers (including Sinhala digits `෦`–`෯`), rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, fractions, ranges, phone numbers, email addresses, URLs, and short acronyms are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
+- **Sinhala text normalizer.** Numbers (including Sinhala digits `෦`–`෯`), rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, fractions, ranges, phone numbers, email addresses, URLs, and short acronyms are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`. Bare hosts such as `www.example.lk` are spelled, `+94 77 123 4567` is read digit by digit, and `10-20-30` is read as a list of numbers.
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed, expressiveness and volume controls**, punctuation-aware pauses, pause and resume, sentence highlighting, keyboard shortcuts, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Speed, pitch, expressiveness and volume controls**, punctuation-aware pauses, pause and resume, sentence highlighting, keyboard shortcuts, sample texts, a voice picker, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
 - **Installable demo.** The GitHub Pages demo can be installed as an offline app after the first visit.
 - **Units and abbreviations.** Forms such as `5km`, `30°C`, `7:30 AM` and `පෙ.ව.` are read in Sinhala.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
+- **Local server, C ABI, Python bindings, and a browser extension** for apps that should keep the voice loaded.
 
 ## Quick start
 
@@ -29,7 +30,7 @@ cd web
 python3 -m http.server 8000
 ```
 
-Open http://localhost:8000. On the first visit the page downloads the Dilu voice (about 61 MB) and keeps it in the browser cache.
+Open http://localhost:8000. On the first visit the page downloads the Dilu voice (about 61 MB) and keeps it in the browser cache. The voice picker also lists other Sinhala Piper voices whose model cards are MIT-licensed.
 
 ### Command line
 
@@ -46,13 +47,33 @@ Then synthesize a WAV file:
 cargo run --release -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-The `kdspeak` binary accepts `--speed`, `--volume`, `--expressiveness`, `--lexicon`, `--singlish` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags. `--singlish` reads unknown Latin words such as `ayubowan` as romanised Sinhala; leave it off to keep today's skip behaviour.
+The `kdspeak` binary accepts `--speed`, `--pitch`, `--volume`, `--expressiveness`, `--lexicon`, `--singlish` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags. `--singlish` reads unknown Latin words such as `ayubowan` as romanised Sinhala; leave it off to keep today's skip behaviour.
 
 ```sh
 echo "ආයුබෝවන්" | cargo run --release -- --speed 1.1 --volume 0.9 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
 ```
 
 Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`. The `--expressiveness` flag overrides that variable.
+
+`--pitch 1.0` leaves the audio unchanged. For tiny-voca voices, pitch maps onto the model's `pitch_shift` input (`ln(pitch)`). Piper voices have no pitch input, so KDSpeak resamples the waveform and stretches it back to the original length. That keeps duration, with a documented quality tradeoff: formants move with the pitch.
+
+### Local HTTP server
+
+```sh
+cargo run --release -- serve --model si_LK-dilu-medium.onnx --config si_LK-dilu-medium.onnx.json
+```
+
+The server binds to `127.0.0.1:59125` unless you pass `--bind`. It loads the voice once.
+
+```sh
+curl -s http://127.0.0.1:59125/health
+curl -s -X POST http://127.0.0.1:59125/speak \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"ආයුබෝවන්","speed":1.0}' \
+  --output hello.wav
+```
+
+Invalid JSON returns 400.
 
 ### From JavaScript
 
@@ -64,6 +85,7 @@ import { createEngine } from "./js/index.js";
 const tts = await createEngine({ model: modelBytes, config: configText, wasmBase: "./web" });
 tts.addWord("Colombo", "කොළඹ");          // teach a word
 tts.volume = 1;
+tts.pitch = 1;
 const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at tts.sampleRate
 ```
 
@@ -78,8 +100,27 @@ use kdspeak::engine::Tts;
 
 let mut tts = Tts::new(std::fs::read("voice.onnx")?, std::fs::read_to_string("voice.onnx.json")?)?;
 tts.volume = 1.0;
+tts.pitch = 1.0;
 let audio: Vec<f32> = tts.synthesize("ආයුබෝවන්")?;
 ```
+
+### From C
+
+See [include/kdspeak.h](include/kdspeak.h) and [examples/c/speak.c](examples/c/speak.c). `kdspeak_new` returns a handle that you free with `kdspeak_free`. `kdspeak_synthesize` writes a WAV buffer that you free with `kdspeak_free_bytes`.
+
+```sh
+cargo build --release
+cc -I include examples/c/speak.c -L target/release -lkdspeak -o speak
+LD_LIBRARY_PATH=target/release ./speak si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
+```
+
+### From Python
+
+See [python/README.md](python/README.md). The bindings call the C ABI and do not use the network during synthesis.
+
+### Browser extension
+
+See [extension/README.md](extension/README.md). After you download the Dilu voice once, select Sinhala text and choose **Speak with KDSpeak**. The selected text stays on the device.
 
 ## Building
 
@@ -96,21 +137,33 @@ cargo install wasm-bindgen-cli --version 0.2.131
 
 The worker checks which WebAssembly features the browser supports and loads `relaxed`, `simd` or `basic`.
 
+Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,760,471 bytes, `simd` 3,760,700 bytes, `basic` 3,767,236 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
+
+Time native synthesis when the voice files are in the current directory:
+
+```sh
+cargo run --release --example bench -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json
+```
+
+The example skips cleanly when those files are missing.
+
 ## Voices
 
-| Voice type | Status |
-|---|---|
-| Piper VITS, eSpeak `si` voice | Works. The default is [chaturadilan/dilu-tts](https://huggingface.co/chaturadilan/dilu-tts), a Sinhala female voice released under the MIT license. |
-| tiny-voca ONNX | The runner supports it, but the published tiny-voca voice is English only and is refused. It needs a voice trained with Sinhala symbols (`Style::Natural` in `src/g2p.rs`). |
+| Voice | License | Demo |
+|---|---|---|
+| [Dilu](https://huggingface.co/chaturadilan/dilu-tts) (`si_LK-dilu-medium`) | MIT | Default download |
+| [chan4lk Sinhala medium](https://huggingface.co/chan4lk/piper-tts-sinhala) | MIT | Listed in the picker |
+| [UNICEF Ashoka](https://huggingface.co/unicef/piper-si_LK-ashoka-medium) | MIT | Listed in the picker |
+| tiny-voca ONNX | Depends on the voice | The runner supports a Sinhala tiny-voca voice. The published tiny-voca voice is English only and is refused. |
 
-A tiny-voca voice's JSON needs `sample_rate` and `symbols`, as written by `tiny_voca.export`.
+A tiny-voca voice's JSON needs `sample_rate` and `symbols`, as written by `tiny_voca.export`. You can still load any local Piper `.onnx` and `.json` pair from the demo.
 
-The voice model is not part of this repository. It is downloaded from Hugging Face, and its license belongs to its authors. If you run KDSpeak in production, consider hosting your own copy of the voice files.
+The voice models are not part of this repository. They are downloaded from Hugging Face, and their licenses belong to their authors. If you run KDSpeak in production, consider hosting your own copy of the voice files.
 
 ## Privacy and fair use
 
 - KDSpeak does not send your text anywhere. Synthesis runs in your browser or on your computer.
-- The web demo makes one network request to download the voice model, and nothing else.
+- The web demo downloads the chosen voice model, and nothing else.
 - Please do not use synthesized speech to impersonate real people or to mislead listeners. Follow the license of any voice you use.
 
 ## Project layout
@@ -121,9 +174,14 @@ The voice model is not part of this repository. It is downloaded from Hugging Fa
 - `src/engine.rs`: runs the voice with RTen
 - `src/lib.rs`: the public crate docs and the WebAssembly bindings
 - `src/bin/kdspeak.rs`: the command-line synthesizer
+- `src/serve.rs`: the local HTTP server
+- `src/ffi.rs`: the C ABI
+- `include/kdspeak.h`: the C header
+- `python/`: ctypes bindings
+- `extension/`: the Manifest V3 browser extension
 - `web/`: the demo page, the worker, and the WebAssembly builds
 - `js/`: typed JavaScript helpers for embedding the engine
-- `examples/`: `say` writes a WAV file, `compare` checks phonemes against expected output
+- `examples/`: `say` writes a WAV file, `compare` checks phonemes against expected output, `bench` times synthesis
 
 ## Contributing
 
@@ -131,10 +189,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
-- Python bindings, a local HTTP server, and a C ABI
-- Pitch control, synthesis benchmarks, and a browser extension
 
 ## License
 

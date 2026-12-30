@@ -8,6 +8,13 @@
 *.onnx
 *.onnx.json
 
+# Copied into the unpacked extension by extension/sync.sh
+/extension/wasm/
+
+# Python cache from local binding checks
+__pycache__/
+*.pyc
+
 # OS and editor files
 .DS_Store
 Thumbs.db
