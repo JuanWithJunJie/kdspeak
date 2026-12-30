@@ -14,6 +14,7 @@ Options:
   --help                    Show this help
 
 TEXT is the Sinhala (or mixed) text to speak. Use - or omit TEXT to read it from stdin.
+Put -- before arguments to treat all following arguments as positional, for example text that starts with -.
 OUT.wav is the output path. Use - to write the WAV to stdout.
 
 The EXPRESSIVENESS environment variable is still read when --expressiveness is omitted.
@@ -36,6 +37,10 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut args = raw.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--" => {
+                positional.extend(args.by_ref());
+                break;
+            }
             "--help" | "-h" => return Err("help".into()),
             "--speed" => {
                 let value = args.next().ok_or("--speed needs a value")?;
@@ -205,6 +210,22 @@ mod tests {
         assert_eq!(a.speed, Some(1.2));
         assert_eq!(a.expressiveness, Some(0.2));
         assert_eq!(a.out, "-");
+    }
+
+    #[test]
+    fn separator_allows_text_starting_with_a_dash() {
+        let a = parse(&[
+            "--speed",
+            "1.1",
+            "--",
+            "voice.onnx",
+            "voice.onnx.json",
+            "-5",
+            "out.wav",
+        ])
+        .unwrap();
+        assert_eq!(a.text, "-5");
+        assert_eq!(a.speed, Some(1.1));
     }
 
     #[test]
