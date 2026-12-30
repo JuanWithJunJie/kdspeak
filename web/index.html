@@ -18,11 +18,17 @@
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
   label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px }
   input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent) }
+  input[type=text] { flex: 1 1 140px; min-width: 0; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
   #status { min-height: 1.6em; margin: 14px 0 0; color: var(--soft) }
   #status.bad { color: light-dark(#a52a1c, #ff9c8c) }
   details { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--soft) }
   summary { cursor: pointer }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace }
+  #player { width: 100%; margin-top: 14px }
+  #taught { list-style: none; padding: 0; margin: 12px 0 0 }
+  #taught li, .skip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
+  #taught span { flex: 1 1 180px }
+  .skip strong { min-width: 6em }
 </style>
 <main>
   <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
@@ -37,28 +43,138 @@
     <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5"></label>
   </div>
   <p id="status" role="status"></p>
+  <audio id="player" controls hidden></audio>
+  <div id="skipped" hidden></div>
+  <details>
+    <summary>වචන උච්චාරණය උගන්වන්න</summary>
+    <p>English වචනයක් සහ ඒක කියවන සිංහල අකුරු ලියන්න. මේ ලැයිස්තුව මේ බ්‍රවුසරයේ තියාගනී.</p>
+    <form id="teach" class="row">
+      <input id="eng" type="text" autocomplete="off" placeholder="English word" aria-label="English word">
+      <input id="sin" type="text" autocomplete="off" placeholder="සිංහල අකුරු" aria-label="සිංහල අකුරු">
+      <button class="main" type="submit">එකතු කරන්න</button>
+    </form>
+    <ul id="taught"></ul>
+  </details>
   <details>
     <summary>වෙනත් voice එකක්</summary>
     <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න.</p>
     <input id="files" type="file" multiple accept=".onnx,.json" aria-label="voice files">
   </details>
-  <details><summary>Phonemes</summary><pre id="phonemes"></pre></details>
+  <details>
+    <summary>Phonemes</summary>
+    <div class="row"><button id="copy" type="button">Phonemes පිටපත් කරන්න</button></div>
+    <pre id="phonemes"></pre>
+  </details>
 </main>
 <script type="module">
   // Dilu: Sinhala female Piper voice, MIT licence. Host your own copy for production.
   const base = "https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-dilu-medium.onnx";
+  const STORE = "kdspeak-lexicon";
   const $ = (id) => document.getElementById(id);
   const worker = new Worker("./worker.js", { type: "module" });
-  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0;
+  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0, wavUrl = "", ready = false;
 
   const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
+  const readStore = () => {
+    try {
+      const words = JSON.parse(localStorage.getItem(STORE) || "{}");
+      if (!words || typeof words !== "object" || Array.isArray(words)) return {};
+      return Object.fromEntries(Object.entries(words).filter(([, sinhala]) => typeof sinhala === "string"));
+    } catch { return {}; }
+  };
+  const writeStore = (words) => localStorage.setItem(STORE, JSON.stringify(words));
+  const teach = (word, sinhala) => {
+    const key = word.trim();
+    const spoken = sinhala.trim();
+    if (!key || !spoken) return false;
+    const words = readStore();
+    words[key.toLowerCase()] = spoken;
+    writeStore(words);
+    if (ready) worker.postMessage({ type: "addWord", word: key, sinhala: spoken });
+    renderTaught();
+    return true;
+  };
+  const applyWords = () => {
+    for (const [word, sinhala] of Object.entries(readStore())) {
+      worker.postMessage({ type: "addWord", word, sinhala });
+    }
+  };
+  const renderTaught = () => {
+    const words = Object.entries(readStore());
+    $("taught").replaceChildren(...words.map(([word, sinhala]) => {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `${word} → ${sinhala}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "ඉවත් කරන්න";
+      remove.onclick = () => {
+        const next = readStore();
+        delete next[word];
+        writeStore(next);
+        renderTaught();
+        status("ඉවත් කළා. Voice එක නැවත load වූ පසු ඒ වචනය යෙදෙන්නේ නෑ.");
+      };
+      item.append(label, remove);
+      return item;
+    }));
+  };
+  const renderSkipped = (words) => {
+    const box = $("skipped");
+    box.replaceChildren();
+    box.hidden = !words.length;
+    for (const word of words) {
+      const row = document.createElement("div");
+      row.className = "skip";
+      const name = document.createElement("strong");
+      name.textContent = word;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "සිංහල අකුරු";
+      input.setAttribute("aria-label", `${word} සිංහලෙන්`);
+      const save = document.createElement("button");
+      save.type = "button";
+      save.textContent = "උගන්වා කියවන්න";
+      save.onclick = () => {
+        if (!teach(word, input.value)) {
+          status("සිංහල අකුරු ලියන්න.", true);
+          return;
+        }
+        $("speak").click();
+      };
+      row.append(name, input, save);
+      box.append(row);
+    }
+  };
+  const wavBytes = () => {
+    const gap = Math.round(rate * 0.2), size = clips.reduce((n, c) => n + c.length + gap, 0);
+    const view = new DataView(new ArrayBuffer(44 + size * 2));
+    const tag = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    tag(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); tag(8, "WAVEfmt "); view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); tag(36, "data"); view.setUint32(40, size * 2, true);
+    let at = 44;
+    for (const clip of clips) {
+      for (const v of clip) { view.setInt16(at, Math.max(-1, Math.min(1, v)) * 32767, true); at += 2; }
+      at += gap * 2;
+    }
+    return view;
+  };
+  const showPlayer = () => {
+    if (wavUrl) URL.revokeObjectURL(wavUrl);
+    wavUrl = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
+    $("player").src = wavUrl;
+    $("player").hidden = false;
+  };
   const load = (model, config) => {
     halt();
+    ready = false;
     $("speak").disabled = true;
     status("Voice එක load වෙනවා…");
     worker.postMessage({ type: "load", model, config });
   };
   const halt = () => {
+    $("player").pause();
     id++;
     worker.postMessage({ type: "stop" });
     sources.forEach((s) => s.stop());
@@ -71,11 +187,14 @@
     if (m.type === "progress") status(`Voice එක බාගන්නවා… ${(m.got / 1e6).toFixed(0)}${m.total ? " / " + (m.total / 1e6).toFixed(0) : ""} MB (පළමු වතාවට විතරයි)`);
     if (m.type === "ready") {
       ({ sampleRate: rate, build } = m);
+      ready = true;
+      applyWords();
       $("speak").disabled = false;
       status("සූදානම්.");
     }
     if (m.type === "plan") {
       $("phonemes").textContent = m.phonemes;
+      renderSkipped(m.skipped);
       status(m.skipped.length ? `කියවන්න බැරි English වචන: ${m.skipped.join(", ")}` : m.count ? "හඬ හදනවා…" : "කියවන්න සිංහල පෙළක් ලියන්න.", m.skipped.length);
     }
     if (m.type === "audio") {
@@ -94,6 +213,7 @@
     }
     if (m.type === "done") {
       $("save").disabled = !clips.length;
+      if (clips.length) showPlayer();
       const long = clips.reduce((n, c) => n + c.length, 0) / rate;
       if (clips.length && !$("status").classList.contains("bad")) status(`තත්පර ${long.toFixed(1)} ක හඬ, තත්පර ${spent.toFixed(1)} කින් හැදුවා (${build})`);
     }
@@ -107,6 +227,7 @@
     context.resume();
     playAt = 0; clips = []; spent = 0;
     $("save").disabled = true;
+    $("player").hidden = true;
     $("stop").disabled = false;
     worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value });
   };
@@ -117,23 +238,36 @@
     else status(".onnx සහ .json දෙකම තෝරන්න.", true);
   };
   $("save").onclick = () => {
-    const gap = Math.round(rate * 0.2), size = clips.reduce((n, c) => n + c.length + gap, 0);
-    const view = new DataView(new ArrayBuffer(44 + size * 2));
-    const tag = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-    tag(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); tag(8, "WAVEfmt "); view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
-    view.setUint16(32, 2, true); view.setUint16(34, 16, true); tag(36, "data"); view.setUint32(40, size * 2, true);
-    let at = 44;
-    for (const clip of clips) {
-      for (const v of clip) { view.setInt16(at, Math.max(-1, Math.min(1, v)) * 32767, true); at += 2; }
-      at += gap * 2;
-    }
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+    a.href = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
     a.download = "kdspeak.wav";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  $("copy").onclick = async () => {
+    const text = $("phonemes").textContent;
+    if (!text) {
+      status("පිටපත් කරන්න phonemes නෑ.", true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      status("Phonemes පිටපත් කළා.");
+    } catch {
+      status("Clipboard එකට ලියන්න බැරි වුණා.", true);
+    }
+  };
+  $("teach").onsubmit = (event) => {
+    event.preventDefault();
+    if (!teach($("eng").value, $("sin").value)) {
+      status("English වචනය සහ සිංහල අකුරු දෙකම ලියන්න.", true);
+      return;
+    }
+    $("eng").value = "";
+    $("sin").value = "";
+    status("වචනය එකතු කළා.");
+  };
+  renderTaught();
   load(base, base + ".json");
 </script>
 </html>

@@ -49,6 +49,10 @@ const handle = {
     }
     postMessage({ type: "done", id });
   },
+  addWord({ word, sinhala }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.addWord(word, sinhala);
+  },
   stop() { current = 0; },
 };
 

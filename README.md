@@ -9,11 +9,11 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Pure Rust engine.** The ONNX voice runs on [RTen](https://github.com/robertknight/rten), so there is no Python or native library to install.
 - **Browser and native.** The same code builds to WebAssembly for the web and to a normal library or command-line tool.
 - **On-device and offline-first.** After the voice is downloaded once, the browser keeps it in its cache and synthesis happens locally.
-- **Sinhala text normalizer.** Numbers, rupees and cents, percentages, clock times, phone numbers read digit by digit, and short acronyms spelled out are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
+- **Sinhala text normalizer.** Numbers, rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, phone numbers read digit by digit, and short acronyms spelled out are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
-- **English words.** A small built-in word list covers common English words such as "computer" and "YouTube". You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
+- **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed and expressiveness controls**, WAV download, and a phoneme view in the web demo.
+- **Speed and expressiveness controls**, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations in the web demo.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
 
 ## Quick start
@@ -44,7 +44,13 @@ Then synthesize a WAV file:
 cargo run --release --example say -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`.
+`say` also accepts `--speed`, `--expressiveness` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout:
+
+```sh
+echo "ආයුබෝවන්" | cargo run --release --example say -- --speed 1.1 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
+```
+
+Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`. The `--expressiveness` flag overrides that variable.
 
 ### From JavaScript
 
@@ -115,9 +121,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- More normalizer coverage: dates, ordinals, units, and mixed Sinhala and English text
-- A larger English-to-Sinhala word list, and a way to load your own list in the web demo
-- Command-line options for speed, expressiveness, reading text from stdin, and writing to stdout
+- More normalizer coverage: units and mixed Sinhala and English text
 - A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
 
