@@ -27,6 +27,8 @@
   #taught { list-style: none; padding: 0; margin: 12px 0 0 }
   #taught li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
   #taught span { flex: 1 1 180px }
+  .skip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
+  .skip strong { min-width: 6em }
 </style>
 <main>
   <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
@@ -41,6 +43,7 @@
     <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5"></label>
   </div>
   <p id="status" role="status"></p>
+  <div id="skipped" hidden></div>
   <details>
     <summary>වචන උච්චාරණය උගන්වන්න</summary>
     <p>English වචනයක් සහ ඒක කියවන සිංහල අකුරු ලියන්න. මේ ලැයිස්තුව මේ බ්‍රවුසරයේ තියාගනී.</p>
@@ -107,6 +110,33 @@
       return item;
     }));
   };
+  const renderSkipped = (words) => {
+    const box = $("skipped");
+    box.replaceChildren();
+    box.hidden = !words.length;
+    for (const word of words) {
+      const row = document.createElement("div");
+      row.className = "skip";
+      const name = document.createElement("strong");
+      name.textContent = word;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "සිංහල අකුරු";
+      input.setAttribute("aria-label", `${word} සිංහලෙන්`);
+      const save = document.createElement("button");
+      save.type = "button";
+      save.textContent = "උගන්වා කියවන්න";
+      save.onclick = () => {
+        if (!teach(word, input.value)) {
+          status("සිංහල අකුරු ලියන්න.", true);
+          return;
+        }
+        $("speak").click();
+      };
+      row.append(name, input, save);
+      box.append(row);
+    }
+  };
   const load = (model, config) => {
     halt();
     ready = false;
@@ -134,6 +164,7 @@
     }
     if (m.type === "plan") {
       $("phonemes").textContent = m.phonemes;
+      renderSkipped(m.skipped);
       status(m.skipped.length ? `කියවන්න බැරි English වචන: ${m.skipped.join(", ")}` : m.count ? "හඬ හදනවා…" : "කියවන්න සිංහල පෙළක් ලියන්න.", m.skipped.length);
     }
     if (m.type === "audio") {
