@@ -645,6 +645,13 @@ impl Normalizer {
                 i = end;
                 continue;
             }
+            if ch == '+' {
+                if let Some((spoken, end)) = take_intl_phone(&c, i) {
+                    say(&mut out, &spoken);
+                    i = end;
+                    continue;
+                }
+            }
             if let Some((spoken, end)) = take_email(self, &c, i) {
                 say(&mut out, &spoken);
                 i = end;
@@ -774,6 +781,11 @@ impl Normalizer {
                 if time.is_none() && cents.is_none() && !several {
                     if let Some((frac, end)) = take_fraction(&c, start, i) {
                         say(&mut out, &frac);
+                        i = end;
+                        continue;
+                    }
+                    if let Some((spoken, end)) = take_hyphen_sequence(&c, start) {
+                        say(&mut out, &spoken);
                         i = end;
                         continue;
                     }
@@ -1067,6 +1079,73 @@ fn take_range(c: &[char], start: usize, after_first: usize) -> Option<(String, u
     Some((format!("{}ේ සිට {} දක්වා", number(a), number(b)), end))
 }
 
+fn take_hyphen_sequence(c: &[char], start: usize) -> Option<(String, usize)> {
+    if start > 0 && (is_digit(c[start - 1]) || c[start - 1] == '-') {
+        return None;
+    }
+    let mut i = start;
+    let mut groups: Vec<String> = Vec::new();
+    loop {
+        let group_start = i;
+        while i < c.len() && is_digit(c[i]) {
+            i += 1;
+        }
+        if i == group_start {
+            return None;
+        }
+        groups.push(c[group_start..i].iter().collect());
+        if c.get(i) == Some(&'-') && c.get(i + 1).is_some_and(|ch| is_digit(*ch)) {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    // Two groups stay a range (`10-20`). Three or more are a list, not a date or a range.
+    if groups.len() < 3 {
+        return None;
+    }
+    if c.get(i).is_some_and(|ch| is_digit(*ch) || *ch == '-') {
+        return None;
+    }
+    let spoken = groups
+        .iter()
+        .map(|group| numeral(group))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some((spoken, i))
+}
+
+fn take_intl_phone(c: &[char], start: usize) -> Option<(String, usize)> {
+    if c.get(start) != Some(&'+') {
+        return None;
+    }
+    let mut i = start + 1;
+    if !c.get(i).is_some_and(|ch| is_digit(*ch)) {
+        return None;
+    }
+    let mut digits_only = String::new();
+    while i < c.len() {
+        if is_digit(c[i]) {
+            digits_only.push(sinhala_digit(c[i]).unwrap_or(c[i]));
+            i += 1;
+            continue;
+        }
+        if matches!(c[i], '-' | ' ')
+            && c.get(i + 1).is_some_and(|ch| is_digit(*ch))
+            && !digits_only.is_empty()
+        {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    // Country code plus a national number, read digit by digit.
+    if !(8..=15).contains(&digits_only.len()) {
+        return None;
+    }
+    Some((format!("ප්ලස් {}", digits(&digits_only)), i))
+}
+
 fn take_phone(c: &[char], start: usize) -> Option<(String, usize)> {
     if c.get(start) != Some(&'0') {
         return None;
@@ -1134,20 +1213,38 @@ fn take_email(normalizer: &Normalizer, c: &[char], start: usize) -> Option<(Stri
 }
 
 fn take_url(c: &[char], start: usize) -> Option<(String, usize)> {
+    if start > 0 && (c[start - 1].is_ascii_alphanumeric() || c[start - 1] == '.') {
+        return None;
+    }
     let rest: String = c[start..].iter().collect::<String>().to_ascii_lowercase();
     let scheme = if rest.starts_with("https://") {
-        "https"
+        Some("https")
     } else if rest.starts_with("http://") {
-        "http"
+        Some("http")
+    } else if rest.starts_with("www.") {
+        None
     } else {
         return None;
     };
-    let mut i = start + scheme.len() + 3;
+    let mut i = match scheme {
+        Some(name) => start + name.len() + 3,
+        None => start,
+    };
+    let host_start = i;
     while c.get(i).is_some_and(|ch| {
         ch.is_ascii_alphanumeric()
             || matches!(ch, '.' | '/' | '-' | '_' | '?' | '=' | '&' | '%' | '#')
     }) {
         i += 1;
+    }
+    if scheme.is_none() {
+        let host: String = c[host_start..i]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if !host.starts_with("www.") || !host[4..].contains('.') {
+            return None;
+        }
     }
     let url: String = c[start..i].iter().collect();
     let spoken = url
