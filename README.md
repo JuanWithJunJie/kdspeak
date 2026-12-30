@@ -137,7 +137,7 @@ cargo install wasm-bindgen-cli --version 0.2.131
 
 The worker checks which WebAssembly features the browser supports and loads `relaxed`, `simd` or `basic`.
 
-Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,761,897 bytes, `simd` 3,762,126 bytes, `basic` 3,768,234 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
+Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,761,874 bytes, `simd` 3,762,103 bytes, `basic` 3,768,211 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
 
 Time native synthesis when the voice files are in the current directory:
 
