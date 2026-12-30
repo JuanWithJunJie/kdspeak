@@ -287,11 +287,12 @@ fn parse_date(c: &[char], start: usize) -> Option<(u64, u64, u64, usize)> {
 }
 
 fn speak_date(day: u64, month: u64, year: u64) -> String {
+    // Sinhala reads dates as year, month, then day.
     format!(
-        "{}දා {} {}",
-        ordinal(day),
+        "{} {} {}දා",
+        number(year),
         MONTHS[(month - 1) as usize],
-        number(year)
+        ordinal(day)
     )
 }
 
@@ -525,7 +526,10 @@ impl Normalizer {
                     }
                     let ending_end = (j..c.len()).find(|&k| !is_sinhala(c[k])).unwrap_or(c.len());
                     let ending: String = c[j..ending_end].iter().collect();
-                    if ["ක්", "කට", "කි", "ට", "යි", "න්", "ම"].contains(&ending.as_str())
+                    // "2026-12-26 දා": the spoken date already ends in දා.
+                    if ending == "දා" {
+                        i = ending_end;
+                    } else if ["ක්", "කට", "කි", "ට", "යි", "න්", "ම"].contains(&ending.as_str())
                     {
                         if let Some(Token::Word(w)) = out.last_mut() {
                             w.push_str(&ending);
