@@ -9,7 +9,7 @@ import { createEngine } from "./index.js";
 
 const model = new Uint8Array(await (await fetch("si_LK-dilu-medium.onnx")).arrayBuffer());
 const config = await (await fetch("si_LK-dilu-medium.onnx.json")).text();
-const tts = await createEngine({ model, config, wasmBase: "./web" });
+const tts = await createEngine({ model, config, wasmBase: "../web" });
 tts.speed = 1;
 tts.volume = 1;
 const samples = tts.synthesize("ආයුබෝවන්");

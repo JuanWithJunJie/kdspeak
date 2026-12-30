@@ -26,8 +26,18 @@ async function download(url) {
 
 const handle = {
   async load({ model, config }) {
-    const bytes = typeof model === "string" ? await download(model) : new Uint8Array(await model.arrayBuffer());
-    const text = typeof config === "string" ? new TextDecoder().decode(await download(config)) : await config.text();
+    const bytes = typeof model === "string"
+      ? await download(model)
+      : model instanceof ArrayBuffer
+        ? new Uint8Array(model)
+        : ArrayBuffer.isView(model)
+          ? new Uint8Array(model.buffer, model.byteOffset, model.byteLength)
+          : new Uint8Array(await model.arrayBuffer());
+    const text = typeof config === "string" && !config.trimStart().startsWith("{")
+      ? new TextDecoder().decode(await download(config))
+      : typeof config === "string"
+        ? config
+        : await config.text();
     const wasm = await import(`./${build}/kdspeak.js`);
     await wasm.default();
     const next = new wasm.KDSpeak(bytes, text);

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Offline Sinhala text-to-speech for the browser, using the KDSpeak WebAssembly engine",
   "license": "MIT",
+  "author": "KD Jayakody",
   "type": "module",
   "main": "./index.js",
   "types": "./index.d.ts",
@@ -10,7 +11,7 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./index.js"
-    },
+    }
   },
   "files": [
     "index.js",
