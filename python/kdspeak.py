@@ -51,12 +51,32 @@ class Kdspeak:
         self._lib.kdspeak_set_speed.argtypes = [ctypes.c_void_p, ctypes.c_float]
         self._lib.kdspeak_set_volume.argtypes = [ctypes.c_void_p, ctypes.c_float]
         self._lib.kdspeak_set_pitch.argtypes = [ctypes.c_void_p, ctypes.c_float]
+        self._lib.kdspeak_set_expressiveness.argtypes = [ctypes.c_void_p, ctypes.c_float]
+        self._lib.kdspeak_set_singlish.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self._lib.kdspeak_set_spell_unknown.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self._lib.kdspeak_add_word.argtypes = [
             ctypes.c_void_p,
             ctypes.c_char_p,
             ctypes.c_char_p,
         ]
         self._lib.kdspeak_add_word.restype = ctypes.c_int
+        self._lib.kdspeak_remove_word.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self._lib.kdspeak_remove_word.restype = ctypes.c_int
+        self._lib.kdspeak_load_lexicon.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self._lib.kdspeak_load_lexicon.restype = ctypes.c_int
+        self._lib.kdspeak_add_phonemes.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_char_p,
+        ]
+        self._lib.kdspeak_add_phonemes.restype = ctypes.c_int
+        self._lib.kdspeak_load_phonemes.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self._lib.kdspeak_load_phonemes.restype = ctypes.c_int
+        self._lib.kdspeak_phonemes.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self._lib.kdspeak_phonemes.restype = ctypes.c_void_p
+        self._lib.kdspeak_skipped_words.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        self._lib.kdspeak_skipped_words.restype = ctypes.c_void_p
+        self._lib.kdspeak_free_string.argtypes = [ctypes.c_void_p]
         self._lib.kdspeak_synthesize.argtypes = [
             ctypes.c_void_p,
             ctypes.c_char_p,
@@ -94,12 +114,63 @@ class Kdspeak:
     def set_pitch(self, pitch: float) -> None:
         self._lib.kdspeak_set_pitch(self._handle, float(pitch))
 
+    def set_expressiveness(self, value: float) -> None:
+        self._lib.kdspeak_set_expressiveness(self._handle, float(value))
+
+    def set_singlish(self, on: bool) -> None:
+        self._lib.kdspeak_set_singlish(self._handle, 1 if on else 0)
+
+    def set_spell_unknown(self, on: bool) -> None:
+        self._lib.kdspeak_set_spell_unknown(self._handle, 1 if on else 0)
+
     def add_word(self, word: str, sinhala: str) -> None:
         rc = self._lib.kdspeak_add_word(
             self._handle, word.encode("utf-8"), sinhala.encode("utf-8")
         )
         if rc != 0:
             raise RuntimeError("could not add the word")
+
+    def remove_word(self, word: str) -> None:
+        rc = self._lib.kdspeak_remove_word(self._handle, word.encode("utf-8"))
+        if rc != 0:
+            raise RuntimeError("could not remove the word")
+
+    def load_lexicon(self, json_text: str) -> None:
+        rc = self._lib.kdspeak_load_lexicon(self._handle, json_text.encode("utf-8"))
+        if rc != 0:
+            raise RuntimeError(self._error("could not load the lexicon"))
+
+    def add_phonemes(self, word: str, ipa: str) -> None:
+        rc = self._lib.kdspeak_add_phonemes(
+            self._handle, word.encode("utf-8"), ipa.encode("utf-8")
+        )
+        if rc != 0:
+            raise RuntimeError("could not add the phonemes")
+
+    def load_phonemes(self, json_text: str) -> None:
+        rc = self._lib.kdspeak_load_phonemes(self._handle, json_text.encode("utf-8"))
+        if rc != 0:
+            raise RuntimeError(self._error("could not load the phoneme overrides"))
+
+    def phonemes(self, text: str) -> str:
+        return self._query(self._lib.kdspeak_phonemes, text)
+
+    def skipped_words(self, text: str) -> list[str]:
+        raw = self._query(self._lib.kdspeak_skipped_words, text)
+        return [line for line in raw.split("\n") if line]
+
+    def _query(self, fn, text: str) -> str:
+        ptr = fn(self._handle, text.encode("utf-8"))
+        if not ptr:
+            raise RuntimeError(self._error("query failed"))
+        try:
+            return ctypes.cast(ptr, ctypes.c_char_p).value.decode("utf-8")
+        finally:
+            self._lib.kdspeak_free_string(ptr)
+
+    def _error(self, fallback: str) -> str:
+        err = self._lib.kdspeak_last_error(self._handle)
+        return err.decode("utf-8") if err else fallback
 
     def synthesize_wav(self, text: str) -> bytes:
         wav = ctypes.POINTER(ctypes.c_uint8)()

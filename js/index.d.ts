@@ -7,6 +7,7 @@ export interface KDSpeakEngine {
   pitch: number;
   expressiveness: number;
   singlish: boolean;
+  spellUnknown: boolean;
   synthesize(text: string): Float32Array;
   sentenceCount(text: string): number;
   speakSentence(text: string, index: number): Float32Array;
@@ -18,6 +19,11 @@ export interface KDSpeakEngine {
   removeWord(word: string): void;
   lexiconJson(): string;
   loadLexicon(json: string): number;
+  addPhonemes(word: string, ipa: string): void;
+  removePhonemes(word: string): void;
+  phonemesJson(): string;
+  loadPhonemes(json: string): number;
+  subtitles(text: string, format: "srt" | "vtt"): string;
   free(): void;
 }
 
@@ -34,6 +40,7 @@ export interface SpeakOptions {
   pitch?: number;
   expressiveness?: number;
   singlish?: boolean;
+  spellUnknown?: boolean;
   onChunk?: (audio: Float32Array, pauseMs: number) => void;
 }
 
@@ -47,6 +54,8 @@ export declare function createWorkerClient(workerUrl?: string): {
   addWord(word: string, sinhala: string): void;
   removeWord(word: string): void;
   setSinglish(on: boolean): void;
+  setSpellUnknown(on: boolean): void;
+  addPhonemes(word: string, ipa: string): void;
   stop(): void;
   terminate(): void;
   onMessage(handler: (message: unknown) => void): void;

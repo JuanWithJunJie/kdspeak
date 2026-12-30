@@ -73,9 +73,13 @@ fn help_lists_flags() {
     assert!(stdout.contains("--pitch"));
     assert!(stdout.contains("--lexicon"));
     assert!(stdout.contains("--singlish"));
+    assert!(stdout.contains("--spell-unknown"));
+    assert!(stdout.contains("--ipa-lexicon"));
+    assert!(stdout.contains("--srt"));
     assert!(stdout.contains("--help"));
     assert!(stdout.contains("stdout"));
     assert!(stdout.contains("serve"));
+    assert!(stdout.contains("batch"));
 }
 
 #[test]
@@ -112,6 +116,45 @@ fn serve_help_succeeds() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("POST /speak"));
+}
+
+#[test]
+fn batch_help_succeeds() {
+    let out = kdspeak()
+        .args(["batch", "--help"])
+        .output()
+        .expect("run kdspeak batch --help");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("batch"));
+}
+
+#[test]
+fn batch_missing_folder_fails() {
+    let out = kdspeak()
+        .args([
+            "batch",
+            "--model",
+            "missing.onnx",
+            "--config",
+            "missing.onnx.json",
+            "--in",
+            "no-such-kdspeak-folder",
+            "--out",
+            "no-such-kdspeak-out",
+        ])
+        .output()
+        .expect("run kdspeak batch");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("input folder not found") || err.contains("No such file"),
+        "{err}"
+    );
 }
 
 #[test]

@@ -1,0 +1,20 @@
+[project]
+name = "kdspeak"
+version = "0.1.0"
+description = "Offline Sinhala text-to-speech bindings for the KDSpeak C ABI"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "KD Jayakody" }]
+requires-python = ">=3.9"
+keywords = ["sinhala", "tts", "text-to-speech"]
+
+[project.urls]
+Homepage = "https://kdjayakody.github.io/kdspeak/"
+Repository = "https://github.com/kdjayakody/kdspeak"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["kdspeak"]

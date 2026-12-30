@@ -13,7 +13,8 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed, pitch, expressiveness and volume controls**, punctuation-aware pauses, pause and resume, sentence highlighting, keyboard shortcuts, sample texts, a voice picker, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Speed, pitch, expressiveness and volume controls**, punctuation-aware pauses, question pauses, emphasis with `*word*`, pause and resume, sentence highlighting, keyboard shortcuts, sample texts, a voice picker, WAV, SRT and VTT download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Phoneme overrides** pin the IPA of a name when the spelling rules are not enough. `--spell-unknown` reads leftover English words with letter names instead of dropping them.
 - **Installable demo.** The GitHub Pages demo can be installed as an offline app after the first visit.
 - **Units and abbreviations.** Forms such as `5km`, `30°C`, `7:30 AM` and `පෙ.ව.` are read in Sinhala.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
@@ -47,7 +48,7 @@ Then synthesize a WAV file:
 cargo run --release -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-The `kdspeak` binary accepts `--speed`, `--pitch`, `--volume`, `--expressiveness`, `--lexicon`, `--singlish` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags. `--singlish` reads unknown Latin words such as `ayubowan` as romanised Sinhala; leave it off to keep today's skip behaviour.
+The `kdspeak` binary accepts `--speed`, `--pitch`, `--volume`, `--expressiveness`, `--lexicon`, `--ipa-lexicon`, `--singlish`, `--spell-unknown`, `--srt`, `--vtt` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags. `--singlish` reads unknown Latin words such as `ayubowan` as romanised Sinhala; leave it off to keep today's skip behaviour. `--spell-unknown` spells any leftover Latin word with English letter names.
 
 ```sh
 echo "ආයුබෝවන්" | cargo run --release -- --speed 1.1 --volume 0.9 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
@@ -73,7 +74,15 @@ curl -s -X POST http://127.0.0.1:59125/speak \
   --output hello.wav
 ```
 
-Invalid JSON returns 400.
+Invalid JSON returns 400. `POST /speak` also accepts `expressiveness`, `singlish`, `spellUnknown`, `lexicon`, `phonemes`, and `subtitles`. `POST /phonemes` returns the phoneme lines without synthesizing audio.
+
+### Batch synthesis
+
+```sh
+cargo run --release -- batch --model si_LK-dilu-medium.onnx --config si_LK-dilu-medium.onnx.json --in texts --out wavs --srt
+```
+
+The voice is loaded once. Every `.txt` file in `--in` becomes a `.wav` in `--out`.
 
 ### From JavaScript
 
@@ -91,7 +100,7 @@ const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at t
 
 `web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence. The worker client `synthesize` method waits for that stream and returns the full audio. See [js/README.md](js/README.md).
 
-A small SSML subset is accepted when the text starts with `<speak>`: `<break time="400ms"/>`, `<say-as interpret-as="characters|spell-out|cardinal">`, and `<sub alias="...">`. Plain text is unchanged.
+A small SSML subset is accepted when the text starts with `<speak>`: `<break time="400ms"/>`, `<say-as interpret-as="characters|spell-out|cardinal">`, `<sub alias="...">`, and `<emphasis>`. Plain text is unchanged, except that `*word*` marks emphasis.
 
 ### From Rust
 
@@ -122,6 +131,24 @@ See [python/README.md](python/README.md). The bindings call the C ABI and do not
 
 See [extension/README.md](extension/README.md). After you download the Dilu voice once, select Sinhala text and choose **Speak with KDSpeak**. The selected text stays on the device.
 
+### Docker
+
+The image builds the server and does not include a voice. Mount the model files at runtime:
+
+```sh
+docker build -t kdspeak .
+docker run --rm -p 59125:59125 \
+  -v "$PWD/si_LK-dilu-medium.onnx:/voice.onnx:ro" \
+  -v "$PWD/si_LK-dilu-medium.onnx.json:/voice.onnx.json:ro" \
+  --entrypoint kdspeak kdspeak serve --model /voice.onnx --config /voice.onnx.json --bind 0.0.0.0:59125
+```
+
+Keep the published port private. Synthesis stays inside the container.
+
+### Documentation
+
+Guides for each API are in [docs/](docs/index.html). The GitHub Pages site publishes them next to the demo, with the Rust API reference under `/docs/api/`.
+
 ## Building
 
 KDSpeak needs Rust 1.94 or newer.
@@ -137,7 +164,7 @@ cargo install wasm-bindgen-cli --version 0.2.131
 
 The worker checks which WebAssembly features the browser supports and loads `relaxed`, `simd` or `basic`.
 
-Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,761,874 bytes, `simd` 3,762,103 bytes, `basic` 3,768,211 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
+Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.79 MB (`relaxed` 3,786,220 bytes, `simd` 3,786,449 bytes, `basic` 3,792,818 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
 
 Time native synthesis when the voice files are in the current directory:
 
@@ -169,7 +196,8 @@ The voice models are not part of this repository. They are downloaded from Huggi
 ## Project layout
 
 - `src/normalize.rs`: numbers, rupees, percent, units, abbreviations, acronyms, sentence splitting, and the word list for English words
-- `src/ssml.rs`: a small SSML subset for pauses, spelling, and substitutions
+- `src/ssml.rs`: a small SSML subset for pauses, spelling, substitutions, and emphasis
+- `src/subtitles.rs`: SRT and WebVTT sentence timings
 - `src/g2p.rs`: Sinhala letters to phonemes
 - `src/engine.rs`: runs the voice with RTen
 - `src/lib.rs`: the public crate docs and the WebAssembly bindings
@@ -189,7 +217,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- More Sinhala voices, including a Sinhala tiny-voca voice
+Open the [issue tracker](https://github.com/kdjayakody/kdspeak/issues) for remaining work, including more voices, prebuilt binaries, editor plugins, and a screen-reader reading mode.
 
 ## License
 

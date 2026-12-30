@@ -11,6 +11,7 @@ use std::{
 const USAGE: &str = "\
 usage: kdspeak [OPTIONS] MODEL CONFIG TEXT OUT.wav
        kdspeak serve --model MODEL --config CONFIG [--bind 127.0.0.1:59125]
+       kdspeak batch --model MODEL --config CONFIG --in DIR --out DIR [OPTIONS]
 
 Options:
   --speed <value>           Speech speed (default 1.0; larger is faster)
@@ -18,7 +19,11 @@ Options:
   --volume <value>          Loudness (default 1.0; 0 is silence)
   --pitch <value>           Pitch (default 1.0; larger is higher)
   --lexicon <file.json>     Extra pronunciations as a JSON object
+  --ipa-lexicon <file.json> Phoneme overrides as a JSON object of word to IPA
   --singlish                Read unknown Latin words as romanised Sinhala
+  --spell-unknown           Spell leftover unknown Latin words with letter names
+  --srt <file.srt>          Write sentence timings as SRT
+  --vtt <file.vtt>          Write sentence timings as WebVTT
   --help                    Show this help
 
 TEXT is the Sinhala (or mixed) text to speak. Use - or omit TEXT to read it from stdin.
@@ -29,6 +34,8 @@ The EXPRESSIVENESS environment variable is still read when --expressiveness is o
 
 `kdspeak serve` keeps the voice loaded and answers POST /speak with JSON
 {\"text\":\"...\",\"speed\":1.0} as audio/wav. It binds to 127.0.0.1 unless --bind is set.
+
+`kdspeak batch` loads the voice once and writes one WAV for every .txt file in --in.
 ";
 
 #[derive(Debug)]
@@ -42,7 +49,11 @@ struct Args {
     volume: Option<f32>,
     pitch: Option<f32>,
     lexicon: Option<String>,
+    ipa_lexicon: Option<String>,
     singlish: bool,
+    spell_unknown: bool,
+    srt: Option<String>,
+    vtt: Option<String>,
 }
 
 fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
@@ -51,7 +62,11 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut volume = None;
     let mut pitch = None;
     let mut lexicon = None;
+    let mut ipa_lexicon = None;
     let mut singlish = false;
+    let mut spell_unknown = false;
+    let mut srt = None;
+    let mut vtt = None;
     let mut positional = Vec::new();
     let mut args = raw.into_iter();
     while let Some(arg) = args.next() {
@@ -96,7 +111,17 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--lexicon" => {
                 lexicon = Some(args.next().ok_or("--lexicon needs a file path")?);
             }
+            "--ipa-lexicon" => {
+                ipa_lexicon = Some(args.next().ok_or("--ipa-lexicon needs a file path")?);
+            }
+            "--srt" => {
+                srt = Some(args.next().ok_or("--srt needs a file path")?);
+            }
+            "--vtt" => {
+                vtt = Some(args.next().ok_or("--vtt needs a file path")?);
+            }
             "--singlish" => singlish = true,
+            "--spell-unknown" => spell_unknown = true,
             other if other.starts_with("--speed=") => {
                 let value = &other["--speed=".len()..];
                 speed = Some(
@@ -132,6 +157,15 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
             other if other.starts_with("--lexicon=") => {
                 lexicon = Some(other["--lexicon=".len()..].to_string());
             }
+            other if other.starts_with("--ipa-lexicon=") => {
+                ipa_lexicon = Some(other["--ipa-lexicon=".len()..].to_string());
+            }
+            other if other.starts_with("--srt=") => {
+                srt = Some(other["--srt=".len()..].to_string());
+            }
+            other if other.starts_with("--vtt=") => {
+                vtt = Some(other["--vtt=".len()..].to_string());
+            }
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown option {other}\n{USAGE}"));
             }
@@ -153,7 +187,11 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
         volume,
         pitch,
         lexicon,
+        ipa_lexicon,
         singlish,
+        spell_unknown,
+        srt,
+        vtt,
     })
 }
 
@@ -171,6 +209,9 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     let raw: Vec<String> = env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("serve") {
         return run_serve(&raw[1..]);
+    }
+    if raw.first().map(String::as_str) == Some("batch") {
+        return run_batch(&raw[1..]);
     }
     let parsed = match parse_args(raw) {
         Ok(args) => args,
@@ -205,13 +246,13 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     } else if let Ok(e) = env::var("EXPRESSIVENESS") {
         tts.expressiveness = Some(e.parse()?);
     }
-    if let Some(path) = parsed.lexicon {
-        tts.normalizer
-            .load_lexicon_json(&fs::read_to_string(path)?)?;
-    }
-    if parsed.singlish {
-        tts.set_singlish(true);
-    }
+    apply_voice_options(
+        &mut tts,
+        parsed.lexicon.as_deref(),
+        parsed.ipa_lexicon.as_deref(),
+        parsed.singlish,
+        parsed.spell_unknown,
+    )?;
     let text = read_text(&parsed.text)?;
     let to_stdout = parsed.out == "-";
     let mut log: Box<dyn Write> = if to_stdout {
@@ -227,7 +268,7 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
         writeln!(log, "skipped (add to the lexicon): {skipped:?}")?;
     }
     let start = Instant::now();
-    let audio = tts.synthesize(&text)?;
+    let (audio, cues) = tts.synthesize_timed(&text)?;
     let (took, long) = (
         start.elapsed().as_secs_f32(),
         audio.len() as f32 / tts.sample_rate as f32,
@@ -238,6 +279,185 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
         io::stdout().write_all(&wav)?;
     } else {
         fs::write(&parsed.out, wav)?;
+    }
+    if let Some(path) = parsed.srt {
+        fs::write(
+            path,
+            crate::subtitles::format(&cues, crate::subtitles::Format::Srt),
+        )?;
+    }
+    if let Some(path) = parsed.vtt {
+        fs::write(
+            path,
+            crate::subtitles::format(&cues, crate::subtitles::Format::Vtt),
+        )?;
+    }
+    Ok(())
+}
+
+fn apply_voice_options(
+    tts: &mut Tts,
+    lexicon: Option<&str>,
+    ipa_lexicon: Option<&str>,
+    singlish: bool,
+    spell_unknown: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(path) = lexicon {
+        tts.normalizer
+            .load_lexicon_json(&fs::read_to_string(path)?)?;
+    }
+    if let Some(path) = ipa_lexicon {
+        tts.normalizer
+            .load_phonemes_json(&fs::read_to_string(path)?)?;
+    }
+    if singlish {
+        tts.set_singlish(true);
+    }
+    if spell_unknown {
+        tts.set_spell_unknown(true);
+    }
+    Ok(())
+}
+
+fn run_batch(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut model = None;
+    let mut config = None;
+    let mut input = None;
+    let mut output = None;
+    let mut speed = None;
+    let mut expressiveness = None;
+    let mut volume = None;
+    let mut pitch = None;
+    let mut lexicon = None;
+    let mut ipa_lexicon = None;
+    let mut singlish = false;
+    let mut spell_unknown = false;
+    let mut write_srt = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => {
+                print!("{USAGE}");
+                return Ok(());
+            }
+            "--model" => {
+                i += 1;
+                model = Some(args.get(i).ok_or("--model needs a path")?.clone());
+            }
+            "--config" => {
+                i += 1;
+                config = Some(args.get(i).ok_or("--config needs a path")?.clone());
+            }
+            "--in" => {
+                i += 1;
+                input = Some(args.get(i).ok_or("--in needs a folder")?.clone());
+            }
+            "--out" => {
+                i += 1;
+                output = Some(args.get(i).ok_or("--out needs a folder")?.clone());
+            }
+            "--speed" => {
+                i += 1;
+                speed = Some(args.get(i).ok_or("--speed needs a value")?.parse()?);
+            }
+            "--expressiveness" => {
+                i += 1;
+                expressiveness = Some(
+                    args.get(i)
+                        .ok_or("--expressiveness needs a value")?
+                        .parse()?,
+                );
+            }
+            "--volume" => {
+                i += 1;
+                volume = Some(args.get(i).ok_or("--volume needs a value")?.parse()?);
+            }
+            "--pitch" => {
+                i += 1;
+                pitch = Some(args.get(i).ok_or("--pitch needs a value")?.parse()?);
+            }
+            "--lexicon" => {
+                i += 1;
+                lexicon = Some(args.get(i).ok_or("--lexicon needs a file path")?.clone());
+            }
+            "--ipa-lexicon" => {
+                i += 1;
+                ipa_lexicon = Some(
+                    args.get(i)
+                        .ok_or("--ipa-lexicon needs a file path")?
+                        .clone(),
+                );
+            }
+            "--singlish" => singlish = true,
+            "--spell-unknown" => spell_unknown = true,
+            "--srt" => write_srt = true,
+            other => return Err(format!("unknown batch option {other}\n{USAGE}").into()),
+        }
+        i += 1;
+    }
+    let model = model.ok_or("batch needs --model")?;
+    let config = config.ok_or("batch needs --config")?;
+    let input = input.ok_or("batch needs --in")?;
+    let output = output.ok_or("batch needs --out")?;
+    if !std::path::Path::new(&input).is_dir() {
+        return Err(format!("input folder not found: {input}").into());
+    }
+    fs::create_dir_all(&output)?;
+    let mut tts = Tts::new(fs::read(&model)?, &fs::read_to_string(&config)?)?;
+    if let Some(speed) = speed {
+        tts.speed = speed;
+    }
+    if let Some(volume) = volume {
+        tts.volume = volume;
+    }
+    if let Some(pitch) = pitch {
+        tts.pitch = pitch;
+    }
+    if let Some(expressiveness) = expressiveness {
+        tts.expressiveness = Some(expressiveness);
+    }
+    apply_voice_options(
+        &mut tts,
+        lexicon.as_deref(),
+        ipa_lexicon.as_deref(),
+        singlish,
+        spell_unknown,
+    )?;
+    let mut failed = false;
+    let mut wrote = 0usize;
+    for entry in fs::read_dir(&input)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("txt") {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("text file name is not UTF-8")?;
+        let text = fs::read_to_string(&path)?;
+        match tts.synthesize_timed(&text) {
+            Ok((audio, cues)) => {
+                let wav_path = std::path::Path::new(&output).join(format!("{stem}.wav"));
+                fs::write(&wav_path, wav_bytes(tts.sample_rate, &audio))?;
+                if write_srt {
+                    let srt_path = std::path::Path::new(&output).join(format!("{stem}.srt"));
+                    fs::write(
+                        srt_path,
+                        crate::subtitles::format(&cues, crate::subtitles::Format::Srt),
+                    )?;
+                }
+                wrote += 1;
+            }
+            Err(error) => {
+                eprintln!("{}: {error}", path.display());
+                failed = true;
+            }
+        }
+    }
+    println!("wrote {wrote} WAV file(s) to {output}");
+    if failed {
+        return Err("one or more files failed".into());
     }
     Ok(())
 }
@@ -335,5 +555,27 @@ mod tests {
         assert_eq!(a.pitch, Some(1.2));
         assert_eq!(a.lexicon.as_deref(), Some("words.json"));
         assert_eq!(a.out, "-");
+    }
+
+    #[test]
+    fn reads_subtitle_and_spelling_flags() {
+        let a = parse(&[
+            "--spell-unknown",
+            "--ipa-lexicon",
+            "ipa.json",
+            "--srt",
+            "out.srt",
+            "--vtt",
+            "out.vtt",
+            "voice.onnx",
+            "voice.onnx.json",
+            "ආයුබෝවන්",
+            "out.wav",
+        ])
+        .unwrap();
+        assert!(a.spell_unknown);
+        assert_eq!(a.ipa_lexicon.as_deref(), Some("ipa.json"));
+        assert_eq!(a.srt.as_deref(), Some("out.srt"));
+        assert_eq!(a.vtt.as_deref(), Some("out.vtt"));
     }
 }

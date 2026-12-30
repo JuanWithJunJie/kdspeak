@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak CLI</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>Command line</h1>
+<pre><code>kdspeak --spell-unknown --srt hello.srt voice.onnx voice.onnx.json "ආයුබෝවන්" hello.wav
+kdspeak batch --model voice.onnx --config voice.onnx.json --in texts --out wavs --srt
+</code></pre>
+<p>Batch mode loads the voice once and writes one WAV for every <code>.txt</code> file.</p>
+<p><a href="./">Documentation home</a></p>
+</html>

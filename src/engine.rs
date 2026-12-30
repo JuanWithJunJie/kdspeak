@@ -4,6 +4,7 @@
 
 use crate::g2p::{self, Style, Word};
 use crate::normalize::{pause_ms, sentences, Normalizer, Token};
+use crate::subtitles::{self, Cue};
 use rten::{Model, NodeId, ValueOrView};
 use rten_tensor::prelude::*;
 use rten_tensor::NdTensor;
@@ -136,7 +137,7 @@ impl Tts {
 
     /// Phoneme string for one planned sentence, in the style this voice expects.
     pub fn ipa(&self, sentence: &[Token]) -> String {
-        ipa(sentence, self.style())
+        ipa_with(sentence, self.style(), Some(&self.normalizer))
     }
 
     /// Silence to insert after `sentence`, in milliseconds.
@@ -152,6 +153,21 @@ impl Tts {
     /// Turn romanised Sinhala (Singlish) reading on or off. Off by default.
     pub fn set_singlish(&mut self, on: bool) {
         self.normalizer.singlish = on;
+    }
+
+    /// Spell leftover unknown Latin words with letter names. Off by default.
+    pub fn set_spell_unknown(&mut self, on: bool) {
+        self.normalizer.spell_unknown = on;
+    }
+
+    /// Pin the IPA phonemes of a written word.
+    pub fn add_phonemes(&mut self, word: &str, ipa: &str) {
+        self.normalizer.add_phonemes(word, ipa);
+    }
+
+    /// Drop a phoneme override.
+    pub fn remove_phonemes(&mut self, word: &str) {
+        self.normalizer.remove_phonemes(word);
     }
 
     /// Remove a taught pronunciation, restoring a built-in word if there is one.
@@ -202,7 +218,9 @@ impl Tts {
             } => {
                 let id = |c: char| ids.get(&c).map(|v| v.as_slice()).unwrap_or(&[]);
                 let mut x: Vec<i32> = [id('^'), id('_')].concat();
-                for c in ipa(sentence, Style::Espeak).chars() {
+                let spoken = self.ipa(sentence);
+                self.check_override_symbols(sentence, &spoken)?;
+                for c in spoken.chars() {
                     if let Some(v) = ids.get(&c) {
                         x.extend(v);
                         x.extend(id('_'));
@@ -235,7 +253,9 @@ impl Tts {
                 self.run(inputs)
             }
             Kind::TinyVoca { ids } => {
-                let (x, stress) = tiny_voca_tokens(sentence, ids)?;
+                let spoken = self.ipa(sentence);
+                self.check_override_symbols(sentence, &spoken)?;
+                let (x, stress) = tiny_voca_tokens(sentence, ids, &self.normalizer)?;
                 let n = x.len();
                 let one = |v: f32| NdTensor::from_data([1], vec![v]);
                 self.run(vec![
@@ -294,14 +314,95 @@ impl Tts {
 
     /// Whole text to one waveform, with pauses that follow the punctuation.
     pub fn synthesize(&self, text: &str) -> Result<Vec<f32>, String> {
+        Ok(self.synthesize_timed(text)?.0)
+    }
+
+    /// Synthesize `text` and return the waveform plus sentence cues.
+    pub fn synthesize_timed(&self, text: &str) -> Result<(Vec<f32>, Vec<Cue>), String> {
         let mut out = Vec::new();
+        let mut cues = Vec::new();
         for s in self.plan(text).0 {
-            out.extend(self.speak(&s)?);
+            let start = samples_to_ms(out.len(), self.sample_rate);
+            let audio = self.speak(&s)?;
+            out.extend(audio);
+            let spoken_end = samples_to_ms(out.len(), self.sample_rate);
             let pause = self.sample_rate as usize * pause_ms(&s) as usize / 1000;
             out.extend(std::iter::repeat_n(0.0, pause));
+            let label = sentence_label(&s);
+            if !label.is_empty() {
+                cues.push(Cue {
+                    start_ms: start,
+                    end_ms: spoken_end.max(start),
+                    text: label,
+                });
+            }
         }
-        Ok(out)
+        Ok((out, cues))
     }
+
+    /// SRT or WebVTT for `text`, timed from a fresh synthesis.
+    pub fn subtitles(&self, text: &str, format: subtitles::Format) -> Result<String, String> {
+        let (_, cues) = self.synthesize_timed(text)?;
+        Ok(subtitles::format(&cues, format))
+    }
+
+    fn check_override_symbols(&self, sentence: &[Token], spoken: &str) -> Result<(), String> {
+        let used = sentence.iter().any(|token| match token {
+            Token::Word(word) => self.normalizer.phonemes_for(word).is_some(),
+            _ => false,
+        });
+        if !used {
+            return Ok(());
+        }
+        match &self.kind {
+            Kind::Piper { ids, .. } => {
+                for c in spoken.chars() {
+                    if matches!(c, 'ˈ' | 'ˌ' | ' ' | '.' | ',' | '?' | '!' | ';' | ':') {
+                        continue;
+                    }
+                    if !ids.contains_key(&c) {
+                        return Err(format!("voice has no phoneme symbol {c}"));
+                    }
+                }
+            }
+            Kind::TinyVoca { ids } => {
+                for word in sentence {
+                    let Token::Word(text) = word else {
+                        continue;
+                    };
+                    let Some(ipa) = self.normalizer.phonemes_for(text) else {
+                        continue;
+                    };
+                    for part in ipa.split_whitespace() {
+                        let bare: String =
+                            part.chars().filter(|c| *c != 'ˈ' && *c != 'ˌ').collect();
+                        if !bare.is_empty() && !ids.contains_key(&bare) {
+                            return Err(format!("voice has no phoneme symbol {bare}"));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn samples_to_ms(samples: usize, sample_rate: u32) -> u32 {
+    if sample_rate == 0 {
+        return 0;
+    }
+    ((samples as u64 * 1000) / sample_rate as u64) as u32
+}
+
+fn sentence_label(sentence: &[Token]) -> String {
+    sentence
+        .iter()
+        .filter_map(|token| match token {
+            Token::Word(word) => Some(word.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// tiny-voca `pitch_shift` is added to log F0. `ln(pitch)` keeps 1.0 unchanged.
@@ -430,10 +531,22 @@ pub fn apply_volume(audio: &mut [f32], volume: f32) {
 }
 
 pub fn ipa(sentence: &[Token], style: Style) -> String {
+    ipa_with(sentence, style, None)
+}
+
+/// Phonemes for `sentence`, honouring any IPA overrides on `normalizer`.
+pub fn ipa_with(sentence: &[Token], style: Style, normalizer: Option<&Normalizer>) -> String {
     let mut s = String::new();
     for t in sentence {
         match t {
             Token::Word(w) => {
+                if let Some(ipa) = normalizer.and_then(|n| n.phonemes_for(w)) {
+                    if !s.is_empty() {
+                        s.push(' ');
+                    }
+                    s.push_str(ipa);
+                    continue;
+                }
                 let words = g2p::word(w, style);
                 if words.is_empty() {
                     continue;
@@ -455,6 +568,7 @@ pub fn ipa(sentence: &[Token], style: Style) -> String {
 fn tiny_voca_tokens(
     sentence: &[Token],
     ids: &HashMap<String, i32>,
+    normalizer: &Normalizer,
 ) -> Result<(Vec<i32>, Vec<i32>), String> {
     let id = |s: &str| {
         ids.get(s)
@@ -465,6 +579,23 @@ fn tiny_voca_tokens(
     for t in sentence {
         match t {
             Token::Word(w) => {
+                if let Some(ipa) = normalizer.phonemes_for(w) {
+                    if after_phone {
+                        x.push(id("<sp>")?);
+                        stress.push(0);
+                    }
+                    for part in ipa.split_whitespace() {
+                        let bare: String =
+                            part.chars().filter(|c| *c != 'ˈ' && *c != 'ˌ').collect();
+                        if bare.is_empty() {
+                            continue;
+                        }
+                        x.push(id(&bare)?);
+                        stress.push(if part.contains('ˈ') { 1 } else { 0 });
+                    }
+                    after_phone = true;
+                    continue;
+                }
                 let words: Vec<Word> = g2p::word(w, Style::Natural);
                 for p in words {
                     if after_phone {

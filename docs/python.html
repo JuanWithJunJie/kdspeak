@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak Python</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>Python</h1>
+<pre><code>from kdspeak import Kdspeak
+
+with Kdspeak("voice.onnx", "voice.onnx.json") as tts:
+    tts.set_spell_unknown(True)
+    tts.add_phonemes("Colombo", "kˈoɭəmboː")
+    print(tts.phonemes("ආයුබෝවන්"))
+    wav = tts.synthesize_wav("ආයුබෝවන්")
+</code></pre>
+<p><a href="./">Documentation home</a></p>
+</html>

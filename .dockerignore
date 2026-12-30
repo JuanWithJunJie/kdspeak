@@ -1,0 +1,11 @@
+target
+web
+js
+python
+extension
+docs
+fuzz
+.git
+*.onnx
+*.onnx.json
+*.wav

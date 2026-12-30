@@ -45,13 +45,14 @@ const handle = {
     tts = next;
     postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
   },
-  async speak({ id, text, speed, expressiveness, volume, pitch, singlish }) {
+  async speak({ id, text, speed, expressiveness, volume, pitch, singlish, spellUnknown }) {
     current = id;
     tts.speed = speed;
     tts.expressiveness = expressiveness;
     tts.volume = volume ?? 1;
     tts.pitch = pitch ?? 1;
     tts.singlish = !!singlish;
+    tts.spellUnknown = !!spellUnknown;
     const count = tts.sentenceCount(text);
     const sentences = Array.from({ length: count }, (_, i) => tts.sentenceText(text, i));
     postMessage({ type: "plan", id, count, sentences, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
@@ -78,6 +79,14 @@ const handle = {
   setSinglish({ on }) {
     if (!tts) throw new Error("voice is not loaded");
     tts.singlish = !!on;
+  },
+  setSpellUnknown({ on }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.spellUnknown = !!on;
+  },
+  addPhonemes({ word, ipa }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.addPhonemes(word, ipa);
   },
   stop() { current = 0; },
 };

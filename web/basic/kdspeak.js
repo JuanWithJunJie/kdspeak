@@ -10,6 +10,25 @@ export class KDSpeak {
         wasm.__wbg_kdspeak_free(ptr, 0);
     }
     /**
+     * Pin IPA phonemes: addPhonemes("Colombo", "kˈoɭəmboː").
+     * @param {string} word
+     * @param {string} ipa
+     */
+    addPhonemes(word, ipa) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(word, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(ipa, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.kdspeak_addPhonemes(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+    }
+    /**
      * Teach a pronunciation: addWord("Colombo", "කලම්බෝ").
      * @param {string} word
      * @param {string} sinhala
@@ -59,6 +78,20 @@ export class KDSpeak {
         return ret[0] >>> 0;
     }
     /**
+     * Merge a JSON object of word to IPA into the phoneme overrides.
+     * @param {string} json
+     * @returns {number}
+     */
+    loadPhonemes(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.kdspeak_loadPhonemes(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
      * `model`: bytes of the .onnx file. `config`: text of its .json file.
      * @param {Uint8Array | number[]} model
      * @param {string} config
@@ -84,6 +117,22 @@ export class KDSpeak {
         return this;
     }
     /**
+     * Current phoneme overrides as a JSON object of word to IPA.
+     * @returns {string}
+     */
+    phonemesJson() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.kdspeak_phonemesJson(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * The phonemes the voice is given, for checking a pronunciation.
      * @param {string} text
      * @returns {string}
@@ -101,6 +150,15 @@ export class KDSpeak {
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
+    }
+    /**
+     * Drop a phoneme override.
+     * @param {string} word
+     */
+    removePhonemes(word) {
+        const ptr0 = passStringToWasm0(word, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.kdspeak_removePhonemes(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Drop a taught pronunciation. Built-in words go back to their default spelling.
@@ -189,6 +247,13 @@ export class KDSpeak {
         wasm.kdspeak_set_speed(this.__wbg_ptr, v);
     }
     /**
+     * Spell leftover unknown Latin words with letter names when `on` is true.
+     * @param {boolean} on
+     */
+    set spellUnknown(on) {
+        wasm.kdspeak_set_spellUnknown(this.__wbg_ptr, on);
+    }
+    /**
      * @param {number} v
      */
     set volume(v) {
@@ -223,6 +288,41 @@ export class KDSpeak {
         var v3 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v3;
+    }
+    /**
+     * SRT (`"srt"`) or WebVTT (`"vtt"`) for `text`.
+     * @param {string} text
+     * @param {string} format
+     * @returns {string}
+     */
+    subtitles(text, format) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(format, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.kdspeak_subtitles(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
     }
     /**
      * @param {string} text

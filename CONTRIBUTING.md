@@ -35,6 +35,17 @@ This writes `web/relaxed`, `web/simd` and `web/basic`. Please commit the rebuilt
 
 The WASM GitHub Actions job rebuilds with Rust 1.94.0 and `wasm-bindgen` 0.2.131, then fails if the output differs from the committed files. `build.sh` sets `CARGO_INCREMENTAL=0`, `SOURCE_DATE_EPOCH=0`, and remaps source paths so a rebuild on the same toolchain can be compared byte for byte. If a local rebuild differs, check `rustc --version` and `wasm-bindgen --version` before changing the committed files.
 
+## Property tests and fuzzing
+
+`cargo test --release` includes deterministic property tests in `tests/props.rs`. They feed random mixed text and SSML fragments into the normalizer and check that it returns.
+
+The optional fuzz target lives in `fuzz/`. It needs a nightly toolchain and `cargo fuzz`:
+
+```sh
+cargo install cargo-fuzz
+cargo +nightly fuzz run normalize
+```
+
 ## Checking pronunciation
 
 `examples/compare.rs` reads a JSON list of `[text, expected phonemes]` pairs on stdin and prints any mismatches:
