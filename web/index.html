@@ -76,7 +76,11 @@
 
   const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
   const readStore = () => {
-    try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch { return {}; }
+    try {
+      const words = JSON.parse(localStorage.getItem(STORE) || "{}");
+      if (!words || typeof words !== "object" || Array.isArray(words)) return {};
+      return Object.fromEntries(Object.entries(words).filter(([, sinhala]) => typeof sinhala === "string"));
+    } catch { return {}; }
   };
   const writeStore = (words) => localStorage.setItem(STORE, JSON.stringify(words));
   const teach = (word, sinhala) => {
@@ -170,6 +174,7 @@
     worker.postMessage({ type: "load", model, config });
   };
   const halt = () => {
+    $("player").pause();
     id++;
     worker.postMessage({ type: "stop" });
     sources.forEach((s) => s.stop());
