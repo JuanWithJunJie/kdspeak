@@ -12,6 +12,7 @@
     --line: light-dark(#d3d0c2, #3b3d34); --accent: light-dark(#1d6b45, #6cc796); --on: light-dark(#fff, #10231a); --field: light-dark(#fff, #1f211b);
     --mark: light-dark(#dceadf, #24382c); }
   * { box-sizing: border-box }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 "Noto Sans Sinhala", "Iskoola Pota", "Sinhala Sangam MN", system-ui, sans-serif }
   main { max-width: 680px; margin: auto; padding: 32px 16px 64px }
   h1 { font-size: 28px; line-height: 1.3; margin: 0 0 20px }
@@ -21,9 +22,9 @@
   button.main { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600 }
   button:disabled { opacity: .45; cursor: default }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
-  label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px }
+  label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; max-width: 100% }
   input[type=range] { flex: 1; min-width: 0; min-height: 44px; accent-color: var(--accent) }
-  input[type=text], input[type=file] { flex: 1 1 140px; min-width: 0; max-width: 100%; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
+  input[type=text], input[type=file] { flex: 1 1 140px; min-width: 0; width: 100%; max-width: 100%; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
   .value { min-width: 3.2em; font-variant-numeric: tabular-nums; color: var(--soft) }
   #status { min-height: 1.6em; margin: 14px 0 0; color: var(--soft) }
   #status.bad { color: light-dark(#8f2418, #ffb0a3) }
@@ -37,46 +38,74 @@
   .skip strong { min-width: 6em }
   #lines li { padding: 6px 10px; border-radius: 6px }
   #lines li.now { background: var(--mark); color: var(--ink); font-weight: 600 }
+  #lines li .word { padding: 0 1px; border-radius: 4px }
+  #lines li .word.now { background: var(--accent); color: var(--on) }
   .hint { margin: 8px 0 0; color: var(--soft); font-size: 15px }
   select { flex: 1 1 180px; min-width: 0; max-width: 100%; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
   #samples button { padding: 6px 12px }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px }
+  .toolbar h1 { margin: 0 }
+  #readingMode[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on) }
+  body.reading-mode main { max-width: 760px }
+  body.reading-mode textarea { min-height: 42vh; font-size: 24px; line-height: 1.7 }
+  body.reading-mode #speak, body.reading-mode #pause, body.reading-mode #stop { min-height: 56px; font-size: 22px; flex: 1 1 140px }
+  body.reading-mode .secondary { display: none }
+  .nav-links { margin: 18px 0 0; font-size: 15px }
+  .nav-links a { color: var(--accent) }
+  @media (max-width: 420px) {
+    main { padding: 20px 12px 48px; overflow-x: hidden }
+    h1 { font-size: 24px }
+  }
 </style>
 <main>
-  <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
+  <div class="toolbar">
+    <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
+    <button type="button" id="readingMode" aria-pressed="false" aria-label="Reading mode, කියවීමේ ප්‍රකාරය">Reading mode</button>
+  </div>
   <textarea id="text" aria-label="කියවන්න ඕන පෙළ">ආයුබෝවන්! මම සිංහලෙන් කතා කරනවා. අද උදේ 7.30 ට කුරුණෑගල බස් එකේ සෙනඟ 45 ක් හිටියා.</textarea>
-  <div class="row" id="samples">
+  <div class="row secondary">
+    <label>ගොනුවක් අරින්න <input id="document" type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown,application/epub+zip"></label>
+  </div>
+  <div class="row secondary" id="chapters" hidden>
+    <button type="button" id="prevChapter">පෙර පරිච්ඡේදය</button>
+    <span id="chapterLabel" class="value"></span>
+    <button type="button" id="nextChapter">ඊළඟ පරිච්ඡේදය</button>
+    <button type="button" id="saveChapters" disabled>පරිච්ඡේද WAV</button>
+  </div>
+  <div class="row secondary" id="samples">
     <button type="button" data-sample="ආයුබෝවන්! සුබ උදෑසනක්.">ආචාරය</button>
     <button type="button" data-sample="රු. 1,250.50 ක් ගෙවන්න. අද උදේ 7.30 ට එන්න.">මුදල් සහ වේලාව</button>
     <button type="button" data-sample="2026-12-26 රැස්වීම තියෙනවා.">දිනය</button>
     <button type="button" data-sample="ඔයාට කොහොමද? අද එන්න පුළුවන්ද?">ප්‍රශ්නය</button>
     <button type="button" data-sample="YouTube එකේ video එක බලන්න. මගේ phone එකේ WhatsApp තියෙනවා.">සිංහල සහ English</button>
   </div>
-  <p class="hint">නියැදියක් තේරුවොත් පෙළ පෙට්ටිය පිරෙනවා. කියවන්න බොත්තම ඔබන්න.</p>
-  <div class="row">
+  <p class="hint secondary">නියැදියක් තේරුවොත් පෙළ පෙට්ටිය පිරෙනවා. කියවන්න බොත්තම ඔබන්න.</p>
+  <div class="row secondary">
     <label>Voice <select id="voice" aria-label="Voice"></select></label>
   </div>
   <div class="row">
-    <button class="main" id="speak" disabled>කියවන්න</button>
-    <button id="pause" disabled>නවත්වා තබන්න</button>
-    <button id="stop" disabled>නවත්වන්න</button>
-    <button id="save" disabled>WAV බාගන්න</button>
-    <button id="saveSrt" disabled>SRT බාගන්න</button>
-    <button id="saveVtt" disabled>VTT බාගන්න</button>
+    <button class="main" id="speak" disabled aria-label="කියවන්න, Speak">කියවන්න</button>
+    <button id="continue" disabled hidden>දිගටම කියවන්න</button>
+    <button id="pause" disabled aria-label="නවත්වා තබන්න, Pause">නවත්වා තබන්න</button>
+    <button id="stop" disabled aria-label="නවත්වන්න, Stop">නවත්වන්න</button>
+    <button class="secondary" id="save" disabled aria-label="WAV බාගන්න">WAV බාගන්න</button>
+    <button class="secondary" id="saveSrt" disabled aria-label="SRT බාගන්න">SRT බාගන්න</button>
+    <button class="secondary" id="saveVtt" disabled aria-label="VTT බාගන්න">VTT බාගන්න</button>
   </div>
   <p class="hint">Ctrl/Cmd+Enter කියවන්න. Escape නවත්වන්න.</p>
-  <div class="row">
+  <div class="row secondary">
     <label>වේගය <input id="speed" type="range" min="0.6" max="1.6" step="0.05" value="1" aria-valuetext="1"><span class="value" id="speedValue">1</span></label>
     <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5" aria-valuetext="0.5"><span class="value" id="moodValue">0.5</span></label>
     <label>ශබ්දය <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1" aria-valuetext="1"><span class="value" id="volumeValue">1</span></label>
     <label>පිච් <input id="pitch" type="range" min="0.7" max="1.4" step="0.05" value="1" aria-valuetext="1"><span class="value" id="pitchValue">1</span></label>
   </div>
-  <label class="row"><input id="singlish" type="checkbox"> Singlish (romanised Sinhala) කියවන්න</label>
-  <label class="row"><input id="spellUnknown" type="checkbox"> නොදන්නා English වචන අකුරෙන් අකුර කියවන්න</label>
+  <label class="row secondary"><input id="singlish" type="checkbox"> Singlish (romanised Sinhala) කියවන්න</label>
+  <label class="row secondary"><input id="spellUnknown" type="checkbox"> නොදන්නා English වචන අකුරෙන් අකුර කියවන්න</label>
   <p id="status" role="status" aria-live="polite"></p>
   <ol id="lines" hidden></ol>
-  <audio id="player" controls hidden></audio>
+  <audio class="secondary" id="player" controls hidden></audio>
   <ul id="skipped" hidden></ul>
-  <details>
+  <details class="secondary">
     <summary>වචන උච්චාරණය උගන්වන්න</summary>
     <p>English වචනයක් සහ ඒක කියවන සිංහල අකුරු ලියන්න. මේ ලැයිස්තුව මේ බ්‍රවුසරයේ තියාගනී.</p>
     <form id="teach" class="row">
@@ -90,18 +119,20 @@
     </div>
     <ul id="taught"></ul>
   </details>
-  <details>
+  <details class="secondary">
     <summary>වෙනත් voice එකක්</summary>
     <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න. ඉහත ලැයිස්තුවේ තියෙන්නේ MIT බලපත්‍රය තහවුරු කළ voices පමණයි.</p>
     <input id="files" type="file" multiple accept=".onnx,.json" aria-label="voice files">
   </details>
-  <details>
+  <details class="secondary">
     <summary>Phonemes</summary>
     <div class="row"><button id="copy" type="button">Phonemes පිටපත් කරන්න</button></div>
     <pre id="phonemes"></pre>
   </details>
+  <p class="nav-links secondary"><a href="./bench.html">Benchmark dashboard</a></p>
 </main>
 <script type="module">
+  import { markdownToText, readDocument, splitChapters } from "./reader.js";
   // Built-in voices whose model cards list an MIT licence. Host your own copy for production.
   const VOICES = {
     dilu: {
@@ -119,9 +150,13 @@
   };
   const STORE = "kdspeak-lexicon";
   const VOICE_STORE = "kdspeak-voice";
+  const READING_STORE = "kdspeak-reading-mode";
+  const TEXT_STORE = "kdspeak-text";
+  const POS_STORE = "kdspeak-sentence";
   const $ = (id) => document.getElementById(id);
+  const DEFAULT_TEXT = $("text").value;
   const worker = new Worker("./worker.js", { type: "module" });
-  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], pauses = [], spent = 0, wavUrl = "", ready = false, paused = false, marks = [], follow = 0, lastStatus = "", beforePause = "";
+  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], pauses = [], spent = 0, wavUrl = "", ready = false, paused = false, marks = [], follow = 0, lastStatus = "", beforePause = "", chapters = [], chapterAt = 0, startAt = 0;
 
   const status = (text, bad) => { lastStatus = text; $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
   const showValue = (input, out) => {
@@ -233,13 +268,27 @@
     const list = $("lines");
     list.replaceChildren(...(sentences || []).map((text) => {
       const item = document.createElement("li");
-      item.textContent = text;
+      const words = (text || "").split(/\s+/).filter(Boolean);
+      if (!words.length) {
+        item.textContent = text;
+        return item;
+      }
+      words.forEach((word, i) => {
+        if (i) item.append(" ");
+        const span = document.createElement("span");
+        span.className = "word";
+        span.textContent = word;
+        item.append(span);
+      });
       return item;
     }));
     list.hidden = !sentences?.length;
   };
-  const highlight = (index) => {
-    [...$("lines").children].forEach((item, i) => item.classList.toggle("now", i === index));
+  const highlight = (index, wordIndex = -1) => {
+    [...$("lines").children].forEach((item, i) => {
+      item.classList.toggle("now", i === index);
+      [...item.querySelectorAll(".word")].forEach((word, w) => word.classList.toggle("now", i === index && w === wordIndex));
+    });
   };
   const followPlayback = () => {
     cancelAnimationFrame(follow);
@@ -250,7 +299,12 @@
       }
       const now = context.currentTime;
       const current = marks.find((mark) => now >= mark.start && now < mark.end);
-      highlight(current ? current.index : -1);
+      let wordIndex = -1;
+      if (current?.words?.length) {
+        const elapsed = (now - current.start) * 1000;
+        wordIndex = current.words.findIndex((word) => elapsed >= word.startMs && elapsed < word.endMs);
+      }
+      highlight(current ? current.index : -1, wordIndex);
       if (sources.length || (marks.length && now < marks[marks.length - 1].end)) {
         follow = requestAnimationFrame(tick);
       } else {
@@ -313,6 +367,8 @@
       worker.postMessage({ type: "setSinglish", on: $("singlish").checked });
       worker.postMessage({ type: "setSpellUnknown", on: $("spellUnknown").checked });
       $("speak").disabled = false;
+      $("continue").disabled = $("continue").hidden;
+      $("saveChapters").disabled = false;
       status("සූදානම්.");
     }
     if (m.type === "plan") {
@@ -331,7 +387,8 @@
       source.buffer = buffer;
       source.connect(context.destination);
       playAt = Math.max(playAt, context.currentTime + 0.05);
-      marks.push({ index: m.index ?? clips.length - 1, start: playAt, end: playAt + buffer.duration });
+      marks.push({ index: m.index ?? clips.length - 1, start: playAt, end: playAt + buffer.duration, words: m.words || [] });
+      localStorage.setItem(POS_STORE, String(m.index ?? clips.length - 1));
       source.start(playAt);
       playAt += buffer.duration + (m.pause ?? 220) / 1000;
       source.onended = () => { sources = sources.filter((s) => s !== source); if (!sources.length && $("save").disabled === false) { $("stop").disabled = true; $("pause").disabled = true; highlight(-1); } };
@@ -350,7 +407,7 @@
   };
   worker.onerror = (e) => status(e.message || "Worker එක start වුණේ නෑ. Page එක http server එකකින් open කරන්න.", true);
 
-  $("speak").onclick = async () => {
+  const speakText = async (fromSentence) => {
     halt();
     context ??= new AudioContext();
     context.resume();
@@ -361,8 +418,11 @@
     $("player").hidden = true;
     $("stop").disabled = false;
     $("pause").disabled = false;
-    worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value, pitch: +$("pitch").value, singlish: $("singlish").checked, spellUnknown: $("spellUnknown").checked });
+    localStorage.setItem(TEXT_STORE, $("text").value);
+    worker.postMessage({ type: "speak", id, text: $("text").value, fromSentence: fromSentence || 0, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value, pitch: +$("pitch").value, singlish: $("singlish").checked, spellUnknown: $("spellUnknown").checked });
   };
+  $("speak").onclick = () => speakText(0);
+  $("continue").onclick = () => speakText(Number(localStorage.getItem(POS_STORE) || 0));
   $("pause").onclick = async () => {
     if (!context || $("pause").disabled) return;
     if (!paused) {
@@ -394,6 +454,18 @@
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
     a.download = "kdspeak.wav";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("saveChapters").onclick = () => {
+    if (!clips.length) {
+      status("පළමුව පරිච්ඡේදය කියවන්න.", true);
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
+    const name = (chapters[chapterAt]?.title || "chapter").replace(/[^\w\u0D80-\u0DFF-]+/g, "-");
+    a.download = `${name || "chapter"}.wav`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -472,6 +544,62 @@
       status("ලැයිස්තු ගොනුව කියවන්න බැරි වුණා.", true);
     }
   };
+  const saveSession = () => {
+    const text = $("text").value;
+    if (!text.trim() || text === DEFAULT_TEXT) localStorage.removeItem(TEXT_STORE);
+    else localStorage.setItem(TEXT_STORE, text);
+  };
+  $("text").addEventListener("input", () => {
+    saveSession();
+    if (!$("text").value.trim()) localStorage.removeItem(POS_STORE);
+    chapters = splitChapters($("text").value);
+    chapterAt = 0;
+    $("chapters").hidden = chapters.length < 2;
+    $("chapterLabel").textContent = chapters.length > 1 ? `${chapters[0].title} (1/${chapters.length})` : "";
+  });
+  const showChapter = (index) => {
+    if (!chapters.length) return;
+    chapterAt = Math.max(0, Math.min(chapters.length - 1, index));
+    $("text").value = chapters[chapterAt].text;
+    $("chapterLabel").textContent = `${chapters[chapterAt].title} (${chapterAt + 1}/${chapters.length})`;
+    $("prevChapter").disabled = chapterAt === 0;
+    $("nextChapter").disabled = chapterAt === chapters.length - 1;
+    saveSession();
+  };
+  $("prevChapter").onclick = () => showChapter(chapterAt - 1);
+  $("nextChapter").onclick = () => showChapter(chapterAt + 1);
+  $("document").onchange = async ({ target }) => {
+    const file = target.files[0];
+    target.value = "";
+    if (!file) return;
+    try {
+      const name = file.name.toLowerCase();
+      if (name.endsWith(".md") || name.endsWith(".markdown")) {
+        const raw = await file.text();
+        chapters = splitChapters(raw).map((chapter) => ({
+          title: chapter.title,
+          text: markdownToText(chapter.text) || chapter.title,
+        }));
+        chapterAt = 0;
+        $("text").value = chapters.map((chapter) => chapter.text).join("\n\n");
+        $("chapters").hidden = chapters.length < 2;
+        if (chapters.length > 1) showChapter(0);
+        else saveSession();
+      } else {
+        $("text").value = await readDocument(file);
+        $("text").dispatchEvent(new Event("input"));
+      }
+      status("ගොනුව කියවන්න සූදානම්.");
+    } catch (error) {
+      status(error.message || "ගොනුව කියවන්න බැරි වුණා.", true);
+    }
+  };
+  const savedText = localStorage.getItem(TEXT_STORE);
+  if (savedText) $("text").value = savedText;
+  const savedPos = Number(localStorage.getItem(POS_STORE) || 0);
+  if (savedText && savedPos > 0) {
+    $("continue").hidden = false;
+  }
   $("teach").onsubmit = (event) => {
     event.preventDefault();
     if (!teach($("eng").value, $("sin").value)) {
@@ -494,6 +622,17 @@
       $("speak").click();
     }
   });
+  const applyReadingMode = (on) => {
+    document.body.classList.toggle("reading-mode", on);
+    $("readingMode").setAttribute("aria-pressed", on ? "true" : "false");
+    localStorage.setItem(READING_STORE, on ? "1" : "0");
+  };
+  $("readingMode").onclick = () => {
+    const on = $("readingMode").getAttribute("aria-pressed") !== "true";
+    applyReadingMode(on);
+    status(on ? "Reading mode is on. කියවීමේ ප්‍රකාරය ක්‍රියාත්මකයි." : "Reading mode is off.");
+  };
+  applyReadingMode(localStorage.getItem(READING_STORE) === "1");
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   renderTaught();
   loadChosenVoice();

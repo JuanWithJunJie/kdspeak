@@ -18,7 +18,11 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Installable demo.** The GitHub Pages demo can be installed as an offline app after the first visit.
 - **Units and abbreviations.** Forms such as `5km`, `30°C`, `7:30 AM` and `පෙ.ව.` are read in Sinhala.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
-- **Local server, C ABI, Python bindings, and a browser extension** for apps that should keep the voice loaded.
+- **Local server, C ABI, Python bindings, a browser extension, a React hook, and a WordPress plugin** for apps that should keep the voice loaded.
+- **Reading mode** in the demo enlarges the text and Speak controls for screen-reader use.
+- **Word highlighting, chapter export, and document opening.** The demo marks the current word, can move through Markdown chapters, and can open `.txt`, `.md`, and `.epub` files. The last text and sentence stay in the browser so a long reading can continue after a reload.
+- **More written forms.** `LKR 500`, `රුපියල් 250`, `26 December 2026`, `26 දෙසැම්බර් 2026`, and `ක්‍රි.ව. 2026` are read in Sinhala.
+- **A Node.js entry** in `js/node.js` loads the WebAssembly engine from local voice files.
 
 ## Quick start
 
@@ -32,6 +36,10 @@ python3 -m http.server 8000
 ```
 
 Open http://localhost:8000. On the first visit the page downloads the Dilu voice (about 61 MB) and keeps it in the browser cache. The voice picker also lists other Sinhala Piper voices whose model cards are MIT-licensed.
+
+### Prebuilt binaries
+
+Each tagged GitHub Release attaches `kdspeak` for Linux x86_64, Linux aarch64, macOS x86_64, macOS aarch64, and Windows x86_64, plus a `SHA256SUMS` file. The same binary runs the command line and `kdspeak serve`. Voice models are not included; download them as below.
 
 ### Command line
 
@@ -84,6 +92,14 @@ cargo run --release -- batch --model si_LK-dilu-medium.onnx --config si_LK-dilu-
 
 The voice is loaded once. Every `.txt` file in `--in` becomes a `.wav` in `--out`.
 
+### Audiobook chapters
+
+```sh
+cargo run --release -- audiobook --model si_LK-dilu-medium.onnx --config si_LK-dilu-medium.onnx.json --in book.txt --out chapters
+```
+
+The text is split at Markdown headings or a line that is only `---`. The command writes `chapter-01.wav` and `chapters.json`.
+
 ### From JavaScript
 
 Use the typed helper in `js/`, or import a WebAssembly build directly:
@@ -100,7 +116,13 @@ const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at t
 
 `web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence. The worker client `synthesize` method waits for that stream and returns the full audio. See [js/README.md](js/README.md).
 
-A small SSML subset is accepted when the text starts with `<speak>`: `<break time="400ms"/>`, `<say-as interpret-as="characters|spell-out|cardinal">`, `<sub alias="...">`, and `<emphasis>`. Plain text is unchanged, except that `*word*` marks emphasis.
+React apps can use `useKdspeak` and `SpeakButton` from `js/react.js`. Pass the voice URLs; the hook does not hard-code a download.
+
+### WordPress
+
+See [wordpress/README.md](wordpress/README.md). After `./wordpress/sync.sh`, the plugin adds a Speak button that reads the post in the visitor's browser. Host the MIT voice files on the site. Post text is not uploaded.
+
+A small SSML subset is accepted when the text starts with `<speak>`: `<break time="400ms"/>`, `<say-as interpret-as="characters|spell-out|cardinal|ordinal|telephone|date|time">`, `<sub alias="...">`, `<emphasis>`, and `<prosody rate="slow|fast|1.2|80%">`. Plain text is unchanged, except that `*word*` marks emphasis.
 
 ### From Rust
 
@@ -164,7 +186,7 @@ cargo install wasm-bindgen-cli --version 0.2.131
 
 The worker checks which WebAssembly features the browser supports and loads `relaxed`, `simd` or `basic`.
 
-Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.79 MB (`relaxed` 3,786,220 bytes, `simd` 3,786,449 bytes, `basic` 3,792,818 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
+Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.82 MB (`relaxed` 3,819,563 bytes, `simd` 3,819,792 bytes, `basic` 3,826,115 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
 
 Time native synthesis when the voice files are in the current directory:
 
@@ -172,7 +194,15 @@ Time native synthesis when the voice files are in the current directory:
 cargo run --release --example bench -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json
 ```
 
-The example skips cleanly when those files are missing.
+The example skips cleanly when those files are missing. Pass `--json` to print the model, sample rate, audio seconds, wall seconds, and real-time factor. The demo also publishes a browser dashboard at [bench.html](https://kdjayakody.github.io/kdspeak/bench.html). Timings stay on the device.
+
+Check the pronunciation evaluation set without a voice model:
+
+```sh
+cargo run --release --example eval
+```
+
+The cases live in [eval/cases.json](eval/cases.json).
 
 ## Voices
 
@@ -195,7 +225,8 @@ The voice models are not part of this repository. They are downloaded from Huggi
 
 ## Project layout
 
-- `src/normalize.rs`: numbers, rupees, percent, units, abbreviations, acronyms, sentence splitting, and the word list for English words
+- `src/normalize.rs`: numbers, rupees, percent, units, abbreviations, acronyms, named-month dates, era years, sentence splitting, and the word list for English words
+- `eval/cases.json`: pronunciation, spoken-word, and pause checks
 - `src/ssml.rs`: a small SSML subset for pauses, spelling, substitutions, and emphasis
 - `src/subtitles.rs`: SRT and WebVTT sentence timings
 - `src/g2p.rs`: Sinhala letters to phonemes
@@ -208,7 +239,8 @@ The voice models are not part of this repository. They are downloaded from Huggi
 - `python/`: ctypes bindings
 - `extension/`: the Manifest V3 browser extension
 - `web/`: the demo page, the worker, and the WebAssembly builds
-- `js/`: typed JavaScript helpers for embedding the engine
+- `js/`: typed JavaScript helpers for embedding the engine, including the React hook
+- `wordpress/`: WordPress plugin that reads page text in the browser
 - `examples/`: `say` writes a WAV file, `compare` checks phonemes against expected output, `bench` times synthesis
 
 ## Contributing
@@ -217,7 +249,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-Open the [issue tracker](https://github.com/kdjayakody/kdspeak/issues) for remaining work, including more voices, prebuilt binaries, editor plugins, and a screen-reader reading mode.
+Open the [issue tracker](https://github.com/kdjayakody/kdspeak/issues) for remaining work, including more voices and the good-first pronunciation tasks.
 
 ## License
 
