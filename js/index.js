@@ -33,6 +33,7 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
   worker.addEventListener("message", ({ data }) => {
     if (data?.type === "ready" && data.sampleRate) sampleRate = data.sampleRate;
   });
+  const pending = new Set();
   const client = {
     get sampleRate() {
       return sampleRate;
@@ -41,6 +42,8 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
       worker.postMessage({ type: "load", model, config });
     },
     speak(text, options = {}) {
+      // A newer request replaces the running one, which then never sends "done".
+      for (const cancel of [...pending]) cancel();
       const id = options.id ?? nextId++;
       worker.postMessage({
         type: "speak",
@@ -58,6 +61,14 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
         const chunks = [];
         const pauses = [];
         const id = client.speak(text, options);
+        const finish = () => {
+          worker.removeEventListener("message", onMessage);
+          pending.delete(cancel);
+        };
+        const cancel = () => {
+          finish();
+          reject(new Error("synthesis stopped"));
+        };
         const onMessage = ({ data: m }) => {
           if (m.id && m.id !== id) return;
           if (m.type === "audio") {
@@ -66,14 +77,15 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
             options.onChunk?.(m.audio, m.pause ?? 220);
           }
           if (m.type === "error") {
-            worker.removeEventListener("message", onMessage);
+            finish();
             reject(new Error(m.message));
           }
           if (m.type === "done") {
-            worker.removeEventListener("message", onMessage);
+            finish();
             resolve(joinSpeech(chunks, pauses, sampleRate));
           }
         };
+        pending.add(cancel);
         worker.addEventListener("message", onMessage);
       });
     },
@@ -88,6 +100,7 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
     },
     stop() {
       worker.postMessage({ type: "stop" });
+      for (const cancel of [...pending]) cancel();
     },
     terminate() {
       worker.terminate();
