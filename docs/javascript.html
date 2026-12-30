@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak JavaScript</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>JavaScript</h1>
+<pre><code>import { createEngine } from "./js/index.js";
+
+const tts = await createEngine({ model, config, wasmBase: "./web" });
+tts.spellUnknown = true;
+tts.addPhonemes("Colombo", "kˈoɭəmboː");
+const samples = tts.synthesize("ආයුබෝවන්");
+const vtt = tts.subtitles("ආයුබෝවන්.", "vtt");
+</code></pre>
+<p><a href="./">Documentation home</a></p>
+</html>

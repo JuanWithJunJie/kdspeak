@@ -28,3 +28,22 @@ jobs:
           cargo build --release --locked
           cc -I include examples/c/speak.c -L target/release -lkdspeak -Wl,-rpath,$PWD/target/release -o /tmp/kdspeak-speak
           python3 -c "import sys; sys.path.insert(0,'python'); import kdspeak; print(kdspeak._library_path())"
+      - name: JavaScript package checks
+        run: node js/check.mjs
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: Swatinem/rust-cache@v2
+      - name: crates.io dry run
+        run: cargo publish --dry-run --locked
+      - name: npm pack dry run
+        run: npm pack --dry-run
+        working-directory: js
+      - name: Python package dry run
+        run: |
+          python3 -m pip install --upgrade build
+          python3 -m build --outdir /tmp/kdspeak-py python
+          python3 -m pip install --dry-run /tmp/kdspeak-py/*.whl

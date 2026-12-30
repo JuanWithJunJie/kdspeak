@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak HTTP server</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>Local HTTP server</h1>
+<pre><code>kdspeak serve --model voice.onnx --config voice.onnx.json
+curl -s -X POST http://127.0.0.1:59125/speak -H 'Content-Type: application/json' \
+  -d '{"text":"ආයුබෝවන්","singlish":false,"spellUnknown":true}' --output hello.wav
+curl -s -X POST http://127.0.0.1:59125/phonemes -H 'Content-Type: application/json' \
+  -d '{"text":"ආයුබෝවන්"}'
+</code></pre>
+<p><code>POST /speak</code> also accepts <code>expressiveness</code>, <code>lexicon</code>, <code>phonemes</code>, and <code>subtitles</code> (<code>srt</code> or <code>vtt</code>). The server answers CORS preflight so a local page can call it.</p>
+<p><a href="./">Documentation home</a></p>
+</html>

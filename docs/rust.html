@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak Rust API</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>Rust</h1>
+<p>Load a Piper voice and synthesize mono PCM. Nothing is uploaded.</p>
+<pre><code>use kdspeak::engine::Tts;
+
+let mut tts = Tts::new(std::fs::read("voice.onnx")?, std::fs::read_to_string("voice.onnx.json")?)?;
+tts.set_spell_unknown(true);
+tts.add_phonemes("Colombo", "kˈoɭəmboː");
+let audio = tts.synthesize("ආයුබෝවන්")?;
+let srt = tts.subtitles("ආයුබෝවන්.", kdspeak::subtitles::Format::Srt)?;
+</code></pre>
+<p><a href="./">Documentation home</a></p>
+</html>

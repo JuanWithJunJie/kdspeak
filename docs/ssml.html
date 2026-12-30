@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak SSML and lexicon</title>
+<style>body { max-width: 720px; margin: 32px auto; padding: 0 16px; font: 17px/1.6 system-ui, sans-serif; } pre { overflow: auto; background: #f4f1e8; padding: 12px; }</style>
+<h1>SSML, lexicon, and phonemes</h1>
+<p>Text that starts with <code>&lt;speak&gt;</code> accepts <code>&lt;break&gt;</code>, <code>&lt;say-as&gt;</code>, <code>&lt;sub&gt;</code>, and <code>&lt;emphasis&gt;</code>. Plain text can mark emphasis with <code>*word*</code>.</p>
+<p>The spelling lexicon maps a written word to Sinhala letters. Phoneme overrides map a written word to IPA and win over the spelling lexicon.</p>
+<pre><code>tts.addWord("Colombo", "කොළඹ");
+tts.addPhonemes("KDSpeak", "keː dˈiː spiːk");
+</code></pre>
+<p><a href="./">Documentation home</a></p>
+</html>
