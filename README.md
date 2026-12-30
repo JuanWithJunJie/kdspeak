@@ -44,7 +44,9 @@ Then synthesize a WAV file:
 cargo run --release --example say -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`.
+`say` also accepts `--speed`, `--expressiveness` and `--help`. Use `-` as the output path to write the WAV to stdout.
+
+Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`. The `--expressiveness` flag overrides that variable.
 
 ### From JavaScript
 
@@ -117,7 +119,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 - More normalizer coverage: dates, ordinals, units, and mixed Sinhala and English text
 - A larger English-to-Sinhala word list, and a way to load your own list in the web demo
-- Command-line options for speed, expressiveness, reading text from stdin, and writing to stdout
+- Command-line option for reading text from stdin
 - A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
 

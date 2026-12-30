@@ -1,29 +1,202 @@
 //! cargo run --release --example say -- voice.onnx voice.onnx.json "ආයුබෝවන්" out.wav
-use std::{fs, time::Instant};
+use std::{
+    env, fs,
+    io::{self, Write},
+    time::Instant,
+};
+
+const USAGE: &str = "\
+usage: say [OPTIONS] MODEL CONFIG TEXT OUT.wav
+
+Options:
+  --speed <value>           Speech speed (default 1.0; larger is faster)
+  --expressiveness <value>  Piper expressiveness from 0 to 1
+  --help                    Show this help
+
+TEXT is the Sinhala (or mixed) text to speak.
+OUT.wav is the output path. Use - to write the WAV to stdout.
+
+The EXPRESSIVENESS environment variable is still read when --expressiveness is omitted.
+";
+
+#[derive(Debug)]
+struct Args {
+    model: String,
+    config: String,
+    text: String,
+    out: String,
+    speed: Option<f32>,
+    expressiveness: Option<f32>,
+}
+
+fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut speed = None;
+    let mut expressiveness = None;
+    let mut positional = Vec::new();
+    let mut args = raw.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => return Err("help".into()),
+            "--speed" => {
+                let value = args.next().ok_or("--speed needs a value")?;
+                speed = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --speed value: {value}"))?,
+                );
+            }
+            "--expressiveness" => {
+                let value = args.next().ok_or("--expressiveness needs a value")?;
+                expressiveness = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --expressiveness value: {value}"))?,
+                );
+            }
+            other if other.starts_with("--speed=") => {
+                let value = &other["--speed=".len()..];
+                speed = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --speed value: {value}"))?,
+                );
+            }
+            other if other.starts_with("--expressiveness=") => {
+                let value = &other["--expressiveness=".len()..];
+                expressiveness = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --expressiveness value: {value}"))?,
+                );
+            }
+            other if other.starts_with('-') && other != "-" => {
+                return Err(format!("unknown option {other}\n{USAGE}"));
+            }
+            other => positional.push(other.to_string()),
+        }
+    }
+    let [model, config, text, out] = positional.as_slice() else {
+        return Err(USAGE.into());
+    };
+    Ok(Args {
+        model: model.clone(),
+        config: config.clone(),
+        text: text.clone(),
+        out: out.clone(),
+        speed,
+        expressiveness,
+    })
+}
+
+fn wav_bytes(sample_rate: u32, audio: &[f32]) -> Vec<u8> {
+    let bytes = audio.len() as u32 * 2;
+    let mut w = Vec::with_capacity(44 + bytes as usize);
+    w.extend(b"RIFF");
+    w.extend((36 + bytes).to_le_bytes());
+    w.extend(b"WAVEfmt ");
+    w.extend(16u32.to_le_bytes());
+    w.extend(1u16.to_le_bytes());
+    w.extend(1u16.to_le_bytes());
+    w.extend(sample_rate.to_le_bytes());
+    w.extend((sample_rate * 2).to_le_bytes());
+    w.extend(2u16.to_le_bytes());
+    w.extend(16u16.to_le_bytes());
+    w.extend(b"data");
+    w.extend(bytes.to_le_bytes());
+    audio
+        .iter()
+        .for_each(|v| w.extend(((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+    w
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let a: Vec<String> = std::env::args().skip(1).collect();
-    let [model, config, text, out] = &a[..] else { return Err("usage: say MODEL CONFIG TEXT OUT.wav".into()) };
-    let mut tts = kdspeak::engine::Tts::new(fs::read(model)?, &fs::read_to_string(config)?)?;
-    if let Ok(e) = std::env::var("EXPRESSIVENESS") {
+    let parsed = match parse_args(env::args().skip(1)) {
+        Ok(args) => args,
+        Err(msg) if msg == "help" => {
+            print!("{USAGE}");
+            return Ok(());
+        }
+        Err(msg) => return Err(msg.into()),
+    };
+    let mut tts = kdspeak::engine::Tts::new(
+        fs::read(&parsed.model)?,
+        &fs::read_to_string(&parsed.config)?,
+    )?;
+    if let Some(speed) = parsed.speed {
+        tts.speed = speed;
+    }
+    if let Some(expressiveness) = parsed.expressiveness {
+        tts.expressiveness = Some(expressiveness);
+    } else if let Ok(e) = env::var("EXPRESSIVENESS") {
         tts.expressiveness = Some(e.parse()?);
     }
-    let (plan, skipped) = tts.plan(text);
-    plan.iter().for_each(|s| println!("{}", tts.ipa(s)));
+    let to_stdout = parsed.out == "-";
+    let mut log: Box<dyn Write> = if to_stdout {
+        Box::new(io::stderr())
+    } else {
+        Box::new(io::stdout())
+    };
+    let (plan, skipped) = tts.plan(&parsed.text);
+    for s in &plan {
+        writeln!(log, "{}", tts.ipa(s))?;
+    }
     if !skipped.is_empty() {
-        println!("skipped (add to the lexicon): {skipped:?}");
+        writeln!(log, "skipped (add to the lexicon): {skipped:?}")?;
     }
     let start = Instant::now();
-    let audio = tts.synthesize(text)?;
-    let (took, long) = (start.elapsed().as_secs_f32(), audio.len() as f32 / tts.sample_rate as f32);
-    println!("{long:.2} s of speech in {took:.2} s");
-    let (rate, bytes) = (tts.sample_rate, audio.len() as u32 * 2);
-    let mut w = Vec::new();
-    w.extend(b"RIFF"); w.extend((36 + bytes).to_le_bytes()); w.extend(b"WAVEfmt ");
-    w.extend(16u32.to_le_bytes()); w.extend(1u16.to_le_bytes()); w.extend(1u16.to_le_bytes());
-    w.extend(rate.to_le_bytes()); w.extend((rate * 2).to_le_bytes()); w.extend(2u16.to_le_bytes()); w.extend(16u16.to_le_bytes());
-    w.extend(b"data"); w.extend(bytes.to_le_bytes());
-    audio.iter().for_each(|v| w.extend(((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
-    fs::write(out, w)?;
+    let audio = tts.synthesize(&parsed.text)?;
+    let (took, long) = (
+        start.elapsed().as_secs_f32(),
+        audio.len() as f32 / tts.sample_rate as f32,
+    );
+    writeln!(log, "{long:.2} s of speech in {took:.2} s")?;
+    let wav = wav_bytes(tts.sample_rate, &audio);
+    if to_stdout {
+        io::stdout().write_all(&wav)?;
+    } else {
+        fs::write(&parsed.out, wav)?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Args, String> {
+        parse_args(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn keeps_positional_form() {
+        let a = parse(&["voice.onnx", "voice.onnx.json", "ආයුබෝවන්", "out.wav"]).unwrap();
+        assert_eq!(a.model, "voice.onnx");
+        assert_eq!(a.config, "voice.onnx.json");
+        assert_eq!(a.text, "ආයුබෝවන්");
+        assert_eq!(a.out, "out.wav");
+        assert_eq!(a.speed, None);
+        assert_eq!(a.expressiveness, None);
+    }
+
+    #[test]
+    fn reads_flags_and_stdout_path() {
+        let a = parse(&[
+            "--speed",
+            "1.2",
+            "--expressiveness=0.2",
+            "voice.onnx",
+            "voice.onnx.json",
+            "ආයුබෝවන්",
+            "-",
+        ])
+        .unwrap();
+        assert_eq!(a.speed, Some(1.2));
+        assert_eq!(a.expressiveness, Some(0.2));
+        assert_eq!(a.out, "-");
+    }
+
+    #[test]
+    fn help_is_requested() {
+        assert_eq!(parse(&["--help"]).unwrap_err(), "help");
+    }
 }
