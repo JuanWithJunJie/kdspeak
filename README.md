@@ -9,11 +9,12 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Pure Rust engine.** The ONNX voice runs on [RTen](https://github.com/robertknight/rten), so there is no Python or native library to install.
 - **Browser and native.** The same code builds to WebAssembly for the web and to a normal library or command-line tool.
 - **On-device and offline-first.** After the voice is downloaded once, the browser keeps it in its cache and synthesis happens locally.
-- **Sinhala text normalizer.** Numbers, rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, phone numbers read digit by digit, and short acronyms spelled out are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
+- **Sinhala text normalizer.** Numbers (including Sinhala digits `෦`–`෯`), rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, fractions, ranges, phone numbers, email addresses, URLs, and short acronyms are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed, expressiveness and volume controls**, punctuation-aware pauses, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Speed, expressiveness and volume controls**, punctuation-aware pauses, pause and resume, sentence highlighting, keyboard shortcuts, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Installable demo.** The GitHub Pages demo can be installed as an offline app after the first visit.
 - **Units and abbreviations.** Forms such as `5km`, `30°C`, `7:30 AM` and `පෙ.ව.` are read in Sinhala.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
 
@@ -45,7 +46,7 @@ Then synthesize a WAV file:
 cargo run --release -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-The `kdspeak` binary accepts `--speed`, `--volume`, `--expressiveness`, `--lexicon` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags.
+The `kdspeak` binary accepts `--speed`, `--volume`, `--expressiveness`, `--lexicon`, `--singlish` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags. `--singlish` reads unknown Latin words such as `ayubowan` as romanised Sinhala; leave it off to keep today's skip behaviour.
 
 ```sh
 echo "ආයුබෝවන්" | cargo run --release -- --speed 1.1 --volume 0.9 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
@@ -66,7 +67,9 @@ tts.volume = 1;
 const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at tts.sampleRate
 ```
 
-`web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence. See [js/README.md](js/README.md).
+`web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence. The worker client `synthesize` method waits for that stream and returns the full audio. See [js/README.md](js/README.md).
+
+A small SSML subset is accepted when the text starts with `<speak>`: `<break time="400ms"/>`, `<say-as interpret-as="characters|spell-out|cardinal">`, and `<sub alias="...">`. Plain text is unchanged.
 
 ### From Rust
 
@@ -113,6 +116,7 @@ The voice model is not part of this repository. It is downloaded from Hugging Fa
 ## Project layout
 
 - `src/normalize.rs`: numbers, rupees, percent, units, abbreviations, acronyms, sentence splitting, and the word list for English words
+- `src/ssml.rs`: a small SSML subset for pauses, spelling, and substitutions
 - `src/g2p.rs`: Sinhala letters to phonemes
 - `src/engine.rs`: runs the voice with RTen
 - `src/lib.rs`: the public crate docs and the WebAssembly bindings
@@ -127,10 +131,10 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- Singlish input, SSML-style markup, and more mixed Sinhala and English coverage
 - A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
 - Python bindings, a local HTTP server, and a C ABI
+- Pitch control, synthesis benchmarks, and a browser extension
 
 ## License
 

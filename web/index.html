@@ -2,51 +2,63 @@
 <html lang="si">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d6b45">
+<link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%231d6b45'/></svg>">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <title>KDSpeak · සිංහල හඬ</title>
 <style>
-  :root { color-scheme: light dark; --bg: light-dark(#f7f5ef, #171814); --ink: light-dark(#20231c, #eceadf); --soft: light-dark(#62665a, #a5a896);
-    --line: light-dark(#d3d0c2, #3b3d34); --accent: light-dark(#1d6b45, #6cc796); --on: light-dark(#fff, #10231a); --field: light-dark(#fff, #1f211b); }
+  :root { color-scheme: light dark; --bg: light-dark(#f7f5ef, #171814); --ink: light-dark(#20231c, #eceadf); --soft: light-dark(#4f5348, #c5c8b8);
+    --line: light-dark(#d3d0c2, #3b3d34); --accent: light-dark(#1d6b45, #6cc796); --on: light-dark(#fff, #10231a); --field: light-dark(#fff, #1f211b);
+    --mark: light-dark(#dceadf, #24382c); }
   * { box-sizing: border-box }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 "Noto Sans Sinhala", "Iskoola Pota", "Sinhala Sangam MN", system-ui, sans-serif }
   main { max-width: 680px; margin: auto; padding: 32px 16px 64px }
   h1 { font-size: 28px; line-height: 1.3; margin: 0 0 20px }
   textarea { width: 100%; min-height: 170px; padding: 14px; font: inherit; font-size: 19px; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px; resize: vertical }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px }
-  button { font: inherit; min-height: 44px; padding: 6px 20px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer }
+  button { font: inherit; min-height: 44px; min-width: 44px; padding: 6px 20px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer }
   button.main { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600 }
   button:disabled { opacity: .45; cursor: default }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
   label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px }
-  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent) }
-  input[type=text] { flex: 1 1 140px; min-width: 0; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
+  input[type=range] { flex: 1; min-width: 0; min-height: 44px; accent-color: var(--accent) }
+  input[type=text], input[type=file] { flex: 1 1 140px; min-width: 0; max-width: 100%; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
+  .value { min-width: 3.2em; font-variant-numeric: tabular-nums; color: var(--soft) }
   #status { min-height: 1.6em; margin: 14px 0 0; color: var(--soft) }
-  #status.bad { color: light-dark(#a52a1c, #ff9c8c) }
+  #status.bad { color: light-dark(#8f2418, #ffb0a3) }
   details { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--soft) }
-  summary { cursor: pointer }
+  summary { cursor: pointer; min-height: 44px }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace }
   #player { width: 100%; margin-top: 14px }
-  #taught { list-style: none; padding: 0; margin: 12px 0 0 }
+  #taught, #skipped, #lines { list-style: none; padding: 0; margin: 12px 0 0 }
   #taught li, .skip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
   #taught span { flex: 1 1 180px }
   .skip strong { min-width: 6em }
+  #lines li { padding: 6px 10px; border-radius: 6px }
+  #lines li.now { background: var(--mark); color: var(--ink); font-weight: 600 }
+  .hint { margin: 8px 0 0; color: var(--soft); font-size: 15px }
 </style>
 <main>
   <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
   <textarea id="text" aria-label="කියවන්න ඕන පෙළ">ආයුබෝවන්! මම සිංහලෙන් කතා කරනවා. අද උදේ 7.30 ට කුරුණෑගල බස් එකේ සෙනඟ 45 ක් හිටියා.</textarea>
   <div class="row">
     <button class="main" id="speak" disabled>කියවන්න</button>
+    <button id="pause" disabled>නවත්වා තබන්න</button>
     <button id="stop" disabled>නවත්වන්න</button>
     <button id="save" disabled>WAV බාගන්න</button>
   </div>
+  <p class="hint">Ctrl/Cmd+Enter කියවන්න. Escape නවත්වන්න.</p>
   <div class="row">
-    <label>වේගය <input id="speed" type="range" min="0.6" max="1.6" step="0.05" value="1"></label>
-    <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5"></label>
-    <label>ශබ්දය <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1"></label>
+    <label>වේගය <input id="speed" type="range" min="0.6" max="1.6" step="0.05" value="1" aria-valuetext="1"><span class="value" id="speedValue">1</span></label>
+    <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5" aria-valuetext="0.5"><span class="value" id="moodValue">0.5</span></label>
+    <label>ශබ්දය <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1" aria-valuetext="1"><span class="value" id="volumeValue">1</span></label>
   </div>
-  <p id="status" role="status"></p>
+  <label class="row"><input id="singlish" type="checkbox"> Singlish (romanised Sinhala) කියවන්න</label>
+  <p id="status" role="status" aria-live="polite"></p>
+  <ol id="lines" hidden></ol>
   <audio id="player" controls hidden></audio>
-  <div id="skipped" hidden></div>
+  <ul id="skipped" hidden></ul>
   <details>
     <summary>වචන උච්චාරණය උගන්වන්න</summary>
     <p>English වචනයක් සහ ඒක කියවන සිංහල අකුරු ලියන්න. මේ ලැයිස්තුව මේ බ්‍රවුසරයේ තියාගනී.</p>
@@ -78,9 +90,20 @@
   const STORE = "kdspeak-lexicon";
   const $ = (id) => document.getElementById(id);
   const worker = new Worker("./worker.js", { type: "module" });
-  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], pauses = [], spent = 0, wavUrl = "", ready = false;
+  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], pauses = [], spent = 0, wavUrl = "", ready = false, paused = false, marks = [], follow = 0, lastStatus = "", beforePause = "";
 
-  const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
+  const status = (text, bad) => { lastStatus = text; $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
+  const showValue = (input, out) => {
+    const sync = () => {
+      out.textContent = input.value;
+      input.setAttribute("aria-valuetext", input.value);
+    };
+    input.addEventListener("input", sync);
+    sync();
+  };
+  showValue($("speed"), $("speedValue"));
+  showValue($("mood"), $("moodValue"));
+  showValue($("volume"), $("volumeValue"));
   const readStore = () => {
     try {
       const words = JSON.parse(localStorage.getItem(STORE) || "{}");
@@ -131,7 +154,7 @@
     box.replaceChildren();
     box.hidden = !words.length;
     for (const word of words) {
-      const row = document.createElement("div");
+      const row = document.createElement("li");
       row.className = "skip";
       const name = document.createElement("strong");
       name.textContent = word;
@@ -152,6 +175,36 @@
       row.append(name, input, save);
       box.append(row);
     }
+  };
+  const renderLines = (sentences) => {
+    const list = $("lines");
+    list.replaceChildren(...(sentences || []).map((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+    list.hidden = !sentences?.length;
+  };
+  const highlight = (index) => {
+    [...$("lines").children].forEach((item, i) => item.classList.toggle("now", i === index));
+  };
+  const followPlayback = () => {
+    cancelAnimationFrame(follow);
+    const tick = () => {
+      if (!context || paused) {
+        follow = requestAnimationFrame(tick);
+        return;
+      }
+      const now = context.currentTime;
+      const current = marks.find((mark) => now >= mark.start && now < mark.end);
+      highlight(current ? current.index : -1);
+      if (sources.length || (marks.length && now < marks[marks.length - 1].end)) {
+        follow = requestAnimationFrame(tick);
+      } else {
+        highlight(-1);
+      }
+    };
+    follow = requestAnimationFrame(tick);
   };
   const wavBytes = () => {
     const gaps = clips.map((c, i) => Math.round(rate * ((pauses[i] ?? 220) / 1000)));
@@ -187,7 +240,14 @@
     worker.postMessage({ type: "stop" });
     sources.forEach((s) => s.stop());
     sources = [];
+    paused = false;
+    marks = [];
+    cancelAnimationFrame(follow);
+    context?.resume();
     $("stop").disabled = true;
+    $("pause").disabled = true;
+    $("pause").textContent = "නවත්වා තබන්න";
+    highlight(-1);
   };
 
   worker.onmessage = ({ data: m }) => {
@@ -197,12 +257,14 @@
       ({ sampleRate: rate, build } = m);
       ready = true;
       applyWords();
+      worker.postMessage({ type: "setSinglish", on: $("singlish").checked });
       $("speak").disabled = false;
       status("සූදානම්.");
     }
     if (m.type === "plan") {
       $("phonemes").textContent = m.phonemes;
       renderSkipped(m.skipped);
+      renderLines(m.sentences);
       status(m.skipped.length ? `කියවන්න බැරි English වචන: ${m.skipped.join(", ")}` : m.count ? "හඬ හදනවා…" : "කියවන්න සිංහල පෙළක් ලියන්න.", m.skipped.length);
     }
     if (m.type === "audio") {
@@ -215,10 +277,12 @@
       source.buffer = buffer;
       source.connect(context.destination);
       playAt = Math.max(playAt, context.currentTime + 0.05);
+      marks.push({ index: m.index ?? clips.length - 1, start: playAt, end: playAt + buffer.duration });
       source.start(playAt);
       playAt += buffer.duration + (m.pause ?? 220) / 1000;
-      source.onended = () => { sources = sources.filter((s) => s !== source); if (!sources.length && $("save").disabled === false) $("stop").disabled = true; };
+      source.onended = () => { sources = sources.filter((s) => s !== source); if (!sources.length && $("save").disabled === false) { $("stop").disabled = true; $("pause").disabled = true; highlight(-1); } };
       sources.push(source);
+      followPlayback();
     }
     if (m.type === "done") {
       $("save").disabled = !clips.length;
@@ -226,7 +290,7 @@
       const long = clips.reduce((n, c) => n + c.length, 0) / rate;
       if (clips.length && !$("status").classList.contains("bad")) status(`තත්පර ${long.toFixed(1)} ක හඬ, තත්පර ${spent.toFixed(1)} කින් හැදුවා (${build})`);
     }
-    if (m.type === "error") { status(m.message, true); $("stop").disabled = true; }
+    if (m.type === "error") { status(m.message, true); $("stop").disabled = true; $("pause").disabled = true; }
   };
   worker.onerror = (e) => status(e.message || "Worker එක start වුණේ නෑ. Page එක http server එකකින් open කරන්න.", true);
 
@@ -234,13 +298,32 @@
     halt();
     context ??= new AudioContext();
     context.resume();
-    playAt = 0; clips = []; pauses = []; spent = 0;
+    playAt = 0; clips = []; pauses = []; spent = 0; marks = [];
     $("save").disabled = true;
     $("player").hidden = true;
     $("stop").disabled = false;
-    worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value });
+    $("pause").disabled = false;
+    worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value, singlish: $("singlish").checked });
+  };
+  $("pause").onclick = async () => {
+    if (!context || $("pause").disabled) return;
+    if (!paused) {
+      beforePause = lastStatus;
+      await context.suspend();
+      paused = true;
+      $("pause").textContent = "දිගටම කියවන්න";
+      status("නවත්වා තබා ඇත.");
+    } else {
+      await context.resume();
+      paused = false;
+      $("pause").textContent = "නවත්වා තබන්න";
+      status(beforePause || "හඬ දිගටම කියවනවා…");
+    }
   };
   $("stop").onclick = () => { halt(); status("නැවැත්තුවා."); };
+  $("singlish").onchange = () => {
+    if (ready) worker.postMessage({ type: "setSinglish", on: $("singlish").checked });
+  };
   $("files").onchange = ({ target }) => {
     const find = (end) => [...target.files].find((f) => f.name.endsWith(end));
     if (find(".onnx") && find(".json")) load(find(".onnx"), find(".json"));
@@ -308,6 +391,19 @@
     $("sin").value = "";
     status("වචනය එකතු කළා.");
   };
+  document.addEventListener("keydown", (event) => {
+    const typing = event.target instanceof HTMLInputElement;
+    if (event.key === "Escape") {
+      if (typing) event.target.blur();
+      if (!$("stop").disabled) $("stop").click();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !typing && !$("speak").disabled) {
+      event.preventDefault();
+      $("speak").click();
+    }
+  });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   renderTaught();
   load(base, base + ".json");
 </script>

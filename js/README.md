@@ -15,4 +15,6 @@ tts.volume = 1;
 const samples = tts.synthesize("ආයුබෝවන්");
 ```
 
-`createWorkerClient` talks to `web/worker.js` so synthesis does not block the page. The worker picks the fastest WebAssembly build the browser supports.
+`createWorkerClient` talks to `web/worker.js` so synthesis does not block the page. The worker picks the fastest WebAssembly build the browser supports. `speak` streams sentence audio; `synthesize` waits for that stream and returns the full waveform.
+
+Turn on romanised Sinhala with `tts.singlish = true` or `client.setSinglish(true)`. Leave it off to keep unknown English words skipped.

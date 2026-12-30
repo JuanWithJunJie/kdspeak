@@ -3,9 +3,7 @@ use kdspeak::{engine::ipa, g2p::Style, normalize::Normalizer};
 
 fn main() {
     let rows: Vec<(String, String)> = serde_json::from_reader(std::io::stdin()).unwrap();
-    let norm = Normalizer {
-        lexicon: Default::default(),
-    };
+    let norm = Normalizer::default();
     let mut bad = 0;
     for (text, want) in &rows {
         let got = ipa(&norm.tokens(text).0, Style::Espeak);
