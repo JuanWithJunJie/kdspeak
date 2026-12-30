@@ -170,6 +170,12 @@ export class KDSpeak {
         wasm.kdspeak_set_expressiveness(this.__wbg_ptr, v);
     }
     /**
+     * @param {number} v
+     */
+    set pitch(v) {
+        wasm.kdspeak_set_pitch(this.__wbg_ptr, v);
+    }
+    /**
      * Read unknown Latin words as romanised Sinhala when `on` is true.
      * @param {boolean} on
      */
