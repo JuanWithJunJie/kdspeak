@@ -24,10 +24,10 @@
   details { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--soft) }
   summary { cursor: pointer }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace }
+  #player { width: 100%; margin-top: 14px }
   #taught { list-style: none; padding: 0; margin: 12px 0 0 }
-  #taught li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
+  #taught li, .skip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
   #taught span { flex: 1 1 180px }
-  .skip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
   .skip strong { min-width: 6em }
 </style>
 <main>
@@ -43,6 +43,7 @@
     <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5"></label>
   </div>
   <p id="status" role="status"></p>
+  <audio id="player" controls hidden></audio>
   <div id="skipped" hidden></div>
   <details>
     <summary>වචන උච්චාරණය උගන්වන්න</summary>
@@ -59,15 +60,19 @@
     <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න.</p>
     <input id="files" type="file" multiple accept=".onnx,.json" aria-label="voice files">
   </details>
-  <details><summary>Phonemes</summary><pre id="phonemes"></pre></details>
+  <details>
+    <summary>Phonemes</summary>
+    <div class="row"><button id="copy" type="button">Phonemes පිටපත් කරන්න</button></div>
+    <pre id="phonemes"></pre>
+  </details>
 </main>
 <script type="module">
   // Dilu: Sinhala female Piper voice, MIT licence. Host your own copy for production.
   const base = "https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-dilu-medium.onnx";
-  const $ = (id) => document.getElementById(id);
   const STORE = "kdspeak-lexicon";
+  const $ = (id) => document.getElementById(id);
   const worker = new Worker("./worker.js", { type: "module" });
-  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0, ready = false;
+  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0, wavUrl = "", ready = false;
 
   const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
   const readStore = () => {
@@ -137,6 +142,26 @@
       box.append(row);
     }
   };
+  const wavBytes = () => {
+    const gap = Math.round(rate * 0.2), size = clips.reduce((n, c) => n + c.length + gap, 0);
+    const view = new DataView(new ArrayBuffer(44 + size * 2));
+    const tag = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    tag(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); tag(8, "WAVEfmt "); view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true); tag(36, "data"); view.setUint32(40, size * 2, true);
+    let at = 44;
+    for (const clip of clips) {
+      for (const v of clip) { view.setInt16(at, Math.max(-1, Math.min(1, v)) * 32767, true); at += 2; }
+      at += gap * 2;
+    }
+    return view;
+  };
+  const showPlayer = () => {
+    if (wavUrl) URL.revokeObjectURL(wavUrl);
+    wavUrl = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
+    $("player").src = wavUrl;
+    $("player").hidden = false;
+  };
   const load = (model, config) => {
     halt();
     ready = false;
@@ -183,6 +208,7 @@
     }
     if (m.type === "done") {
       $("save").disabled = !clips.length;
+      if (clips.length) showPlayer();
       const long = clips.reduce((n, c) => n + c.length, 0) / rate;
       if (clips.length && !$("status").classList.contains("bad")) status(`තත්පර ${long.toFixed(1)} ක හඬ, තත්පර ${spent.toFixed(1)} කින් හැදුවා (${build})`);
     }
@@ -196,6 +222,7 @@
     context.resume();
     playAt = 0; clips = []; spent = 0;
     $("save").disabled = true;
+    $("player").hidden = true;
     $("stop").disabled = false;
     worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value });
   };
@@ -206,22 +233,24 @@
     else status(".onnx සහ .json දෙකම තෝරන්න.", true);
   };
   $("save").onclick = () => {
-    const gap = Math.round(rate * 0.2), size = clips.reduce((n, c) => n + c.length + gap, 0);
-    const view = new DataView(new ArrayBuffer(44 + size * 2));
-    const tag = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-    tag(0, "RIFF"); view.setUint32(4, 36 + size * 2, true); tag(8, "WAVEfmt "); view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
-    view.setUint16(32, 2, true); view.setUint16(34, 16, true); tag(36, "data"); view.setUint32(40, size * 2, true);
-    let at = 44;
-    for (const clip of clips) {
-      for (const v of clip) { view.setInt16(at, Math.max(-1, Math.min(1, v)) * 32767, true); at += 2; }
-      at += gap * 2;
-    }
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+    a.href = URL.createObjectURL(new Blob([wavBytes()], { type: "audio/wav" }));
     a.download = "kdspeak.wav";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("copy").onclick = async () => {
+    const text = $("phonemes").textContent;
+    if (!text) {
+      status("පිටපත් කරන්න phonemes නෑ.", true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      status("Phonemes පිටපත් කළා.");
+    } catch {
+      status("Clipboard එකට ලියන්න බැරි වුණා.", true);
+    }
   };
   $("teach").onsubmit = (event) => {
     event.preventDefault();

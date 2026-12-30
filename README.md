@@ -13,7 +13,7 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed and expressiveness controls**, WAV download, a phoneme view, and a panel for teaching word pronunciations in the web demo.
+- **Speed and expressiveness controls**, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations in the web demo.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
 
 ## Quick start
@@ -44,7 +44,7 @@ Then synthesize a WAV file:
 cargo run --release --example say -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-`say` also accepts `--speed`, `--expressiveness` and `--help`. Use `-` as the text to read stdin, omit the text argument for the same effect, and use `-` as the output path to write the WAV to stdout:
+`say` also accepts `--speed`, `--expressiveness` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout:
 
 ```sh
 echo "ආයුබෝවන්" | cargo run --release --example say -- --speed 1.1 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
