@@ -12,7 +12,10 @@ from kdspeak import Kdspeak
 
 with Kdspeak("voice.onnx", "voice.onnx.json") as tts:
     tts.set_speed(1.0)
+    tts.set_spell_unknown(True)
     tts.add_word("Colombo", "කොළඹ")
+    tts.add_phonemes("KDSpeak", "keː dˈiː spiːk")
+    print(tts.phonemes("ආයුබෝවන්"))
     wav = tts.synthesize_wav("ආයුබෝවන්")
 ```
 

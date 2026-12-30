@@ -54,6 +54,7 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
         expressiveness: options.expressiveness ?? 0.5,
         pitch: options.pitch ?? 1,
         singlish: !!options.singlish,
+        spellUnknown: !!options.spellUnknown,
       });
       return id;
     },
@@ -98,6 +99,12 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
     },
     setSinglish(on) {
       worker.postMessage({ type: "setSinglish", on: !!on });
+    },
+    setSpellUnknown(on) {
+      worker.postMessage({ type: "setSpellUnknown", on: !!on });
+    },
+    addPhonemes(word, ipa) {
+      worker.postMessage({ type: "addPhonemes", word, ipa });
     },
     stop() {
       worker.postMessage({ type: "stop" });

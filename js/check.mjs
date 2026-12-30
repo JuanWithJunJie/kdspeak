@@ -27,4 +27,10 @@ if (!source.includes("client.speak(text, options)")) {
 if (!types.includes("pitch: number")) {
   fail("engine types must declare pitch");
 }
+if (!types.includes("spellUnknown: boolean")) {
+  fail("engine types must declare spellUnknown");
+}
+if (!types.includes('subtitles(text: string, format: "srt" | "vtt"): string')) {
+  fail("engine types must declare subtitles");
+}
 console.log("js package checks passed");
