@@ -77,6 +77,15 @@ fn dates_and_ordinals() {
 }
 
 #[test]
+fn english_words() {
+    assert_eq!(said("December Monday"), "දෙසැම්බර් සඳුදා");
+    assert_eq!(said("laptop wifi password"), "ලැප්ටොප් වයිෆයි පාස්වර්ඩ්");
+    assert_eq!(said("YouTube Facebook"), "යූටියුබ් ෆේස්බුක්");
+    assert_eq!(Normalizer::default().tokens("hello මම").1, ["hello"]);
+    assert!(Normalizer::default().lexicon.len() > 23);
+}
+
+#[test]
 fn phonemes() {
     let e = |t: &str, s| ipa(&Normalizer::default().tokens(t).0, s);
     assert_eq!(e("ආයුබෝවන්, මම.", Style::Espeak), "ˈaːjubˌoːwən, mˈɐmə.");
