@@ -1,7 +1,31 @@
 //! Sinhala text-to-speech on any CPU, in pure Rust.
+//!
+//! KDSpeak turns Sinhala (and mixed Sinhala-English) text into speech with a
+//! Piper or tiny-voca ONNX voice. Synthesis stays on the caller's machine.
+//!
+//! ```no_run
+//! use kdspeak::engine::Tts;
+//!
+//! let mut tts = Tts::new(
+//!     std::fs::read("voice.onnx")?,
+//!     std::fs::read_to_string("voice.onnx.json")?,
+//! )?;
+//! tts.speed = 1.0;
+//! tts.volume = 1.0;
+//! let audio = tts.synthesize("ආයුබෝවන්")?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The same engine builds to WebAssembly; see the `KDSpeak` class in the
+//! browser bindings.
+
 pub mod engine;
 pub mod g2p;
 pub mod normalize;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cli;
+pub mod wav;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
@@ -30,8 +54,24 @@ mod wasm {
         }
 
         #[wasm_bindgen(setter)]
+        pub fn set_volume(&mut self, v: f32) {
+            self.0.volume = v;
+        }
+
+        #[wasm_bindgen(setter)]
         pub fn set_expressiveness(&mut self, v: f32) {
             self.0.expressiveness = Some(v);
+        }
+
+        /// Silence after sentence `index`, in milliseconds.
+        #[wasm_bindgen(js_name = sentencePause)]
+        pub fn sentence_pause(&self, text: &str, index: usize) -> u32 {
+            self.0
+                .plan(text)
+                .0
+                .get(index)
+                .map(|s| self.0.pause_ms(s))
+                .unwrap_or(220)
         }
 
         /// How many sentences `text` has; speak them one at a time to stream.
@@ -52,7 +92,13 @@ mod wasm {
 
         /// The phonemes the voice is given, for checking a pronunciation.
         pub fn phonemes(&self, text: &str) -> String {
-            self.0.plan(text).0.iter().map(|s| self.0.ipa(s)).collect::<Vec<_>>().join("\n")
+            self.0
+                .plan(text)
+                .0
+                .iter()
+                .map(|s| self.0.ipa(s))
+                .collect::<Vec<_>>()
+                .join("\n")
         }
 
         /// English words with no known Sinhala spelling; these are not spoken.
@@ -64,8 +110,26 @@ mod wasm {
         /// Teach a pronunciation: addWord("Colombo", "කලම්බෝ").
         #[wasm_bindgen(js_name = addWord)]
         pub fn add_word(&mut self, word: &str, sinhala: &str) {
-            let key = if word.is_ascii() { word.to_lowercase() } else { word.into() };
-            self.0.normalizer.lexicon.insert(key, sinhala.into());
+            self.0.add_word(word, sinhala);
+        }
+
+        /// Drop a taught pronunciation. Built-in words go back to their default spelling.
+        #[wasm_bindgen(js_name = removeWord)]
+        pub fn remove_word(&mut self, word: &str) {
+            self.0.remove_word(word);
+        }
+
+        /// Current lexicon as a JSON object of word to Sinhala spelling.
+        #[wasm_bindgen(js_name = lexiconJson)]
+        pub fn lexicon_json(&self) -> String {
+            let map: std::collections::BTreeMap<_, _> = self.0.words().into_iter().collect();
+            serde_json::to_string(&map).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Merge a JSON object of word to Sinhala spelling into the lexicon.
+        #[wasm_bindgen(js_name = loadLexicon)]
+        pub fn load_lexicon(&mut self, json: &str) -> Result<usize, String> {
+            self.0.normalizer.load_lexicon_json(json)
         }
     }
 }

@@ -175,9 +175,17 @@ fn units(part: &[char]) -> Vec<Unit> {
                 }
                 _ => Some("ə"),
             };
-            out.push(Unit { letter: c, onset, vowel });
+            out.push(Unit {
+                letter: c,
+                onset,
+                vowel,
+            });
         } else if let Some((extra, v)) = vowel_letter(c) {
-            out.push(Unit { letter: c, onset: extra.into_iter().collect(), vowel: Some(v) });
+            out.push(Unit {
+                letter: c,
+                onset: extra.into_iter().collect(),
+                vowel: Some(v),
+            });
         } else if c == 'ං' || c == 'ඃ' {
             let next_letter = next.unwrap_or(' ');
             let phone = match next_letter {
@@ -187,7 +195,11 @@ fn units(part: &[char]) -> Vec<Unit> {
                 'ට' | 'ඨ' | 'ඩ' | 'ඪ' => "ɳ",
                 _ => "m",
             };
-            out.push(Unit { letter: c, onset: vec![phone], vowel: None });
+            out.push(Unit {
+                letter: c,
+                onset: vec![phone],
+                vowel: None,
+            });
         }
     }
     out
@@ -208,7 +220,8 @@ fn part_to_word(part: &[char], style: Style) -> Word {
         if unit.vowel == Some("ə") {
             if !seen_vowel && count > 1 {
                 unit.vowel = Some("ɐ");
-            } else if style == Style::Espeak && unit.letter == 'ව' && k + 1 == count && seen_vowel {
+            } else if style == Style::Espeak && unit.letter == 'ව' && k + 1 == count && seen_vowel
+            {
                 unit.vowel = None;
                 continue;
             }
@@ -219,14 +232,22 @@ fn part_to_word(part: &[char], style: Style) -> Word {
     let mut word = Vec::new();
     let mut syllable = 0;
     for unit in units {
-        word.extend(unit.onset.into_iter().map(|ipa| Phone { ipa, stress: 0, vowel: false }));
+        word.extend(unit.onset.into_iter().map(|ipa| Phone {
+            ipa,
+            stress: 0,
+            vowel: false,
+        }));
         if let Some(ipa) = unit.vowel {
             let stress = match syllable {
                 0 => 1,
                 n if n % 2 == 0 && n + 1 < vowels => 2,
                 _ => 0,
             };
-            word.push(Phone { ipa, stress, vowel: true });
+            word.push(Phone {
+                ipa,
+                stress,
+                vowel: true,
+            });
             syllable += 1;
         }
     }
@@ -240,7 +261,11 @@ pub fn word(text: &str, style: Style) -> Vec<Word> {
         Style::Espeak => chars.split(|&c| c == ZWJ).map(|p| p.to_vec()).collect(),
         Style::Natural => vec![chars.into_iter().filter(|&c| c != ZWJ).collect()],
     };
-    parts.iter().map(|p| part_to_word(p, style)).filter(|w| !w.is_empty()).collect()
+    parts
+        .iter()
+        .map(|p| part_to_word(p, style))
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
 /// IPA string with stress marks in front of the vowels, as Piper expects.

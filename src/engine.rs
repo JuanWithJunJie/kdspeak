@@ -3,7 +3,7 @@
 //! (`tokens`, `stress`, `voice`, `speed`, `pitch_shift`, `pitch_range`).
 
 use crate::g2p::{self, Style, Word};
-use crate::normalize::{sentences, Normalizer, Token};
+use crate::normalize::{pause_ms, sentences, Normalizer, Token};
 use rten::{Model, NodeId, ValueOrView};
 use rten_tensor::prelude::*;
 use rten_tensor::NdTensor;
@@ -11,19 +11,33 @@ use serde_json::Value as Json;
 use std::collections::HashMap;
 
 enum Kind {
-    Piper { ids: HashMap<char, Vec<i32>>, noise: f32, length: f32, noise_w: f32, speakers: i64 },
-    TinyVoca { ids: HashMap<String, i32> },
+    Piper {
+        ids: HashMap<char, Vec<i32>>,
+        noise: f32,
+        length: f32,
+        noise_w: f32,
+        speakers: i64,
+    },
+    TinyVoca {
+        ids: HashMap<String, i32>,
+    },
 }
 
+/// Loaded voice, ready to turn Sinhala text into PCM samples.
 pub struct Tts {
     model: Model,
     kind: Kind,
+    /// Output sample rate in Hz, from the voice config.
     pub sample_rate: u32,
+    /// Text normalizer and pronunciation lexicon used before phonemes.
     pub normalizer: Normalizer,
     /// 1.0 = as trained, larger is faster.
     pub speed: f32,
+    /// 1.0 = the loudness after peak normalisation, 0.0 = silence.
+    pub volume: f32,
     /// Piper only. 0 = flat and repeatable, 0.667 = Piper's default.
     pub expressiveness: Option<f32>,
+    /// Speaker index for multi-speaker voices. Single-speaker voices use 0.
     pub voice: i32,
 }
 
@@ -32,37 +46,75 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 impl Tts {
+    /// Load a Piper or Sinhala tiny-voca voice from ONNX bytes and its JSON config.
     pub fn new(model: Vec<u8>, config: &str) -> Result<Self, String> {
         let cfg: Json = serde_json::from_str(config).map_err(|e| format!("voice config: {e}"))?;
         let model = Model::load(model).map_err(|e| format!("voice model: {e}"))?;
-        let (kind, sample_rate) = if model.find_node("tokens").is_some() && cfg["symbols"].is_array() {
-            let ids: HashMap<String, i32> = cfg["symbols"].as_array().unwrap().iter().enumerate()
-                .filter_map(|(i, s)| Some((s.as_str()?.to_string(), i as i32))).collect();
-            // A stock tiny-voca voice is English and has no Sinhala phonemes.
-            let missing: Vec<_> = ["ʈ", "ɖ", "ɭ", "aː"].into_iter().filter(|s| !ids.contains_key(*s)).collect();
-            if !missing.is_empty() {
-                return Err(format!("this tiny-voca voice was not trained for Sinhala: it has no {}", missing.join(" ")));
-            }
-            (Kind::TinyVoca { ids }, cfg["sample_rate"].as_u64())
+        let (kind, sample_rate) =
+            if model.find_node("tokens").is_some() && cfg["symbols"].is_array() {
+                let ids: HashMap<String, i32> = cfg["symbols"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| Some((s.as_str()?.to_string(), i as i32)))
+                    .collect();
+                // A stock tiny-voca voice is English and has no Sinhala phonemes.
+                let missing: Vec<_> = ["ʈ", "ɖ", "ɭ", "aː"]
+                    .into_iter()
+                    .filter(|s| !ids.contains_key(*s))
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(format!(
+                        "this tiny-voca voice was not trained for Sinhala: it has no {}",
+                        missing.join(" ")
+                    ));
+                }
+                (Kind::TinyVoca { ids }, cfg["sample_rate"].as_u64())
+            } else {
+                let map = cfg["phoneme_id_map"]
+                    .as_object()
+                    .ok_or("config has no phoneme_id_map (is this a Piper .onnx.json?)")?;
+                let ids = map
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        let list = v
+                            .as_array()?
+                            .iter()
+                            .filter_map(|n| n.as_i64().map(|n| n as i32))
+                            .collect();
+                        Some((k.chars().next()?, list))
+                    })
+                    .collect();
+                let inf = |k: &str, d: f64| cfg["inference"][k].as_f64().unwrap_or(d) as f32;
+                (
+                    Kind::Piper {
+                        ids,
+                        noise: inf("noise_scale", 0.667),
+                        length: inf("length_scale", 1.0),
+                        noise_w: inf("noise_w", 0.8),
+                        speakers: cfg["num_speakers"].as_i64().unwrap_or(1),
+                    },
+                    cfg["audio"]["sample_rate"].as_u64(),
+                )
+            };
+        let first = if matches!(kind, Kind::Piper { .. }) {
+            "input_lengths"
         } else {
-            let map = cfg["phoneme_id_map"].as_object().ok_or("config has no phoneme_id_map (is this a Piper .onnx.json?)")?;
-            let ids = map.iter().filter_map(|(k, v)| {
-                let list = v.as_array()?.iter().filter_map(|n| n.as_i64().map(|n| n as i32)).collect();
-                Some((k.chars().next()?, list))
-            }).collect();
-            let inf = |k: &str, d: f64| cfg["inference"][k].as_f64().unwrap_or(d) as f32;
-            (Kind::Piper {
-                ids, noise: inf("noise_scale", 0.667), length: inf("length_scale", 1.0), noise_w: inf("noise_w", 0.8),
-                speakers: cfg["num_speakers"].as_i64().unwrap_or(1),
-            }, cfg["audio"]["sample_rate"].as_u64())
+            "tokens"
         };
-        let first = if matches!(kind, Kind::Piper { .. }) { "input_lengths" } else { "tokens" };
         if model.find_node(first).is_none() {
             return Err("the .onnx and .json files are not from the same voice".into());
         }
         Ok(Self {
-            model, kind, sample_rate: sample_rate.ok_or("config has no sample rate")? as u32,
-            normalizer: Normalizer::default(), speed: 1.0, expressiveness: None, voice: 0,
+            model,
+            kind,
+            sample_rate: sample_rate.ok_or("config has no sample rate")? as u32,
+            normalizer: Normalizer::default(),
+            speed: 1.0,
+            volume: 1.0,
+            expressiveness: None,
+            voice: 0,
         })
     }
 
@@ -73,20 +125,48 @@ impl Tts {
         }
     }
 
-    /// Sentences ready for `speak`, and Latin words that will be skipped.
+    /// Sentences ready for [`Self::speak`], and Latin words that will be skipped.
     pub fn plan(&self, text: &str) -> (Vec<Vec<Token>>, Vec<String>) {
         let (tokens, unknown) = self.normalizer.tokens(text);
         (sentences(tokens), unknown)
     }
 
+    /// Phoneme string for one planned sentence, in the style this voice expects.
     pub fn ipa(&self, sentence: &[Token]) -> String {
         ipa(sentence, self.style())
     }
 
+    /// Silence to insert after `sentence`, in milliseconds.
+    pub fn pause_ms(&self, sentence: &[Token]) -> u32 {
+        pause_ms(sentence)
+    }
+
+    /// Teach a pronunciation used by later [`Self::plan`] and [`Self::synthesize`] calls.
+    pub fn add_word(&mut self, word: &str, sinhala: &str) {
+        self.normalizer.add_word(word, sinhala);
+    }
+
+    /// Remove a taught pronunciation, restoring a built-in word if there is one.
+    pub fn remove_word(&mut self, word: &str) {
+        self.normalizer.remove_word(word);
+    }
+
+    /// Current lexicon entries as `(written, spoken)` pairs.
+    pub fn words(&self) -> Vec<(String, String)> {
+        self.normalizer.words()
+    }
+
+    /// Speak one planned sentence and return mono PCM samples.
     pub fn speak(&self, sentence: &[Token]) -> Result<Vec<f32>, String> {
         let speed = self.speed.clamp(0.4, 2.5);
         match &self.kind {
-            Kind::Piper { ids, noise, length, noise_w, speakers } => {
+            Kind::Piper {
+                ids,
+                noise,
+                length,
+                noise_w,
+                speakers,
+            } => {
                 let id = |c: char| ids.get(&c).map(|v| v.as_slice()).unwrap_or(&[]);
                 let mut x: Vec<i32> = [id('^'), id('_')].concat();
                 for c in ipa(sentence, Style::Espeak).chars() {
@@ -104,11 +184,20 @@ impl Tts {
                 };
                 let mut inputs: Vec<(NodeId, ValueOrView)> = vec![
                     (self.node("input")?, NdTensor::from_data([1, n], x).into()),
-                    (self.node("input_lengths")?, NdTensor::from_data([1], vec![n as i32]).into()),
-                    (self.node("scales")?, NdTensor::from_data([3], vec![a, length / speed, w]).into()),
+                    (
+                        self.node("input_lengths")?,
+                        NdTensor::from_data([1], vec![n as i32]).into(),
+                    ),
+                    (
+                        self.node("scales")?,
+                        NdTensor::from_data([3], vec![a, length / speed, w]).into(),
+                    ),
                 ];
                 if *speakers > 1 {
-                    inputs.push((self.node("sid")?, NdTensor::from_data([1], vec![self.voice]).into()));
+                    inputs.push((
+                        self.node("sid")?,
+                        NdTensor::from_data([1], vec![self.voice]).into(),
+                    ));
                 }
                 self.run(inputs)
             }
@@ -118,8 +207,14 @@ impl Tts {
                 let one = |v: f32| NdTensor::from_data([1], vec![v]);
                 self.run(vec![
                     (self.node("tokens")?, NdTensor::from_data([1, n], x).into()),
-                    (self.node("stress")?, NdTensor::from_data([1, n], stress).into()),
-                    (self.node("voice")?, NdTensor::from_data([1], vec![self.voice]).into()),
+                    (
+                        self.node("stress")?,
+                        NdTensor::from_data([1, n], stress).into(),
+                    ),
+                    (
+                        self.node("voice")?,
+                        NdTensor::from_data([1], vec![self.voice]).into(),
+                    ),
                     (self.node("speed")?, one(speed).into()),
                     (self.node("pitch_shift")?, one(0.0).into()),
                     (self.node("pitch_range")?, one(1.0).into()),
@@ -135,7 +230,10 @@ impl Tts {
     fn run(&self, inputs: Vec<(NodeId, ValueOrView)>) -> Result<Vec<f32>, String> {
         let out = self.model.output_ids()[0];
         let mut result = self.model.run(inputs, &[out], None).map_err(err)?;
-        let audio: rten_tensor::Tensor<f32> = result.remove(0).try_into().map_err(|_| "voice returned no audio")?;
+        let audio: rten_tensor::Tensor<f32> = result
+            .remove(0)
+            .try_into()
+            .map_err(|_| "voice returned no audio")?;
         let mut audio = audio.to_vec();
         if audio.iter().any(|v| !v.is_finite()) {
             return Err("voice returned invalid audio".into());
@@ -145,17 +243,35 @@ impl Tts {
         if peak > 0.05 {
             audio.iter_mut().for_each(|v| *v *= 0.9 / peak);
         }
+        let volume = self.volume.clamp(0.0, 2.0);
+        if volume != 1.0 {
+            audio
+                .iter_mut()
+                .for_each(|v| *v = (*v * volume).clamp(-1.0, 1.0));
+        }
         Ok(audio)
     }
 
-    /// Whole text to one waveform, with short pauses between sentences.
+    /// Whole text to one waveform, with pauses that follow the punctuation.
     pub fn synthesize(&self, text: &str) -> Result<Vec<f32>, String> {
         let mut out = Vec::new();
         for s in self.plan(text).0 {
             out.extend(self.speak(&s)?);
-            out.extend(std::iter::repeat_n(0.0, self.sample_rate as usize / 5));
+            let pause = self.sample_rate as usize * pause_ms(&s) as usize / 1000;
+            out.extend(std::iter::repeat_n(0.0, pause));
         }
         Ok(out)
+    }
+}
+
+/// Scale PCM samples by `volume`, clamped to 0.0–2.0. Used by tests and callers
+/// that already hold a waveform.
+pub fn apply_volume(audio: &mut [f32], volume: f32) {
+    let volume = volume.clamp(0.0, 2.0);
+    if volume != 1.0 {
+        audio
+            .iter_mut()
+            .for_each(|v| *v = (*v * volume).clamp(-1.0, 1.0));
     }
 }
 
@@ -173,6 +289,7 @@ pub fn ipa(sentence: &[Token], style: Style) -> String {
                 }
                 s.push_str(&g2p::to_ipa(&words));
             }
+            Token::Mark('\n') => s.push('.'),
             Token::Mark(c) => s.push(*c),
         }
     }
@@ -180,8 +297,15 @@ pub fn ipa(sentence: &[Token], style: Style) -> String {
 }
 
 /// tiny-voca's token layout: <bos> phones, <sp> between words, marks, <eos>.
-fn tiny_voca_tokens(sentence: &[Token], ids: &HashMap<String, i32>) -> Result<(Vec<i32>, Vec<i32>), String> {
-    let id = |s: &str| ids.get(s).copied().ok_or(format!("voice has no symbol {s}"));
+fn tiny_voca_tokens(
+    sentence: &[Token],
+    ids: &HashMap<String, i32>,
+) -> Result<(Vec<i32>, Vec<i32>), String> {
+    let id = |s: &str| {
+        ids.get(s)
+            .copied()
+            .ok_or(format!("voice has no symbol {s}"))
+    };
     let (mut x, mut stress, mut after_phone) = (vec![id("<bos>")?], vec![0], false);
     for t in sentence {
         match t {
