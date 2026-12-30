@@ -325,7 +325,29 @@ fn pitch_defaults_leave_audio_unchanged() {
     assert_eq!(shift_pitch(&audio, 1.0), audio);
     let raised = shift_pitch(&audio, 1.5);
     assert_eq!(raised.len(), audio.len());
-    assert_ne!(raised, audio);
+
+    let sample_rate = 22050.0f32;
+    let freq = 180.0f32;
+    let sine: Vec<f32> = (0..sample_rate as usize)
+        .map(|i| (2.0 * std::f32::consts::PI * freq * i as f32 / sample_rate).sin())
+        .collect();
+    let crossings = |samples: &[f32]| {
+        samples
+            .windows(2)
+            .filter(|pair| (pair[0] < 0.0) != (pair[1] < 0.0))
+            .count()
+    };
+    let base = crossings(&sine[2000..sine.len() - 2000]) as f32;
+    for pitch in [0.7f32, 1.4] {
+        let shifted = shift_pitch(&sine, pitch);
+        assert_eq!(shifted.len(), sine.len());
+        let got = crossings(&shifted[2000..shifted.len() - 2000]) as f32;
+        let ratio = got / base;
+        assert!(
+            (ratio - pitch).abs() < 0.08,
+            "pitch {pitch} changed frequency by {ratio}"
+        );
+    }
 }
 
 #[test]

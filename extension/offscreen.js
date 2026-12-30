@@ -47,8 +47,9 @@ async function speak(text) {
   }
 }
 
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message?.type !== "speak") return;
+  reply({ ok: true });
   speak(message.text).catch((error) => {
     chrome.runtime.sendMessage({ type: "status", text: String(error.message || error), bad: true });
   });

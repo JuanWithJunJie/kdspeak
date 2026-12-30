@@ -55,7 +55,7 @@ echo "ආයුබෝවන්" | cargo run --release -- --speed 1.1 --volume 0.
 
 Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`. The `--expressiveness` flag overrides that variable.
 
-`--pitch 1.0` leaves the audio unchanged. For tiny-voca voices, pitch maps onto the model's `pitch_shift` input (`ln(pitch)`). Piper voices have no pitch input, so KDSpeak resamples the waveform and stretches it back to the original length. That keeps duration, with a documented quality tradeoff: formants move with the pitch.
+`--pitch 1.0` leaves the audio unchanged. For tiny-voca voices, pitch maps onto the model's `pitch_shift` input (`ln(pitch)`). Piper voices have no pitch input, so KDSpeak time-stretches the waveform without changing its pitch, then resamples it back to the original length. That keeps duration, with a documented quality tradeoff: formants move with the pitch.
 
 ### Local HTTP server
 
@@ -137,7 +137,7 @@ cargo install wasm-bindgen-cli --version 0.2.131
 
 The worker checks which WebAssembly features the browser supports and loads `relaxed`, `simd` or `basic`.
 
-Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,760,471 bytes, `simd` 3,760,700 bytes, `basic` 3,767,236 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
+Each WebAssembly build must stay at or under 5,000,000 bytes. CI prints the three sizes and fails if a build grows past that budget. Current sizes are about 3.76 MB (`relaxed` 3,761,897 bytes, `simd` 3,762,126 bytes, `basic` 3,768,234 bytes). After a source change, rebuild with `./build.sh` and commit the new files.
 
 Time native synthesis when the voice files are in the current directory:
 

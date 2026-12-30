@@ -19,16 +19,34 @@ async function ensureOffscreen() {
   });
 }
 
+// The offscreen document may not be listening yet when it is first created.
+async function speakText(text) {
+  await ensureOffscreen();
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: "speak", text });
+      if (reply?.ok) return;
+    } catch {
+      // The offscreen document has not registered its listener yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  await chrome.storage.session.set({ status: "KDSpeak could not start playback.", bad: true });
+}
+
+async function voiceReady() {
+  const cache = await caches.open("kdspeak-voices");
+  return (await cache.match(VOICE)) && (await cache.match(VOICE + ".json"));
+}
+
 chrome.contextMenus.onClicked.addListener(async (info) => {
   const text = (info.selectionText || "").trim();
   if (!text) return;
-  const cache = await caches.open("kdspeak-voices");
-  if (!(await cache.match(VOICE))) {
+  if (!(await voiceReady())) {
     await chrome.runtime.openOptionsPage();
     return;
   }
-  await ensureOffscreen();
-  chrome.runtime.sendMessage({ type: "speak", text });
+  await speakText(text);
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
@@ -36,7 +54,10 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     chrome.storage.session.set({ status: message.text, bad: !!message.bad });
   }
   if (message?.type === "speak-selection" && message.text) {
-    ensureOffscreen().then(() => chrome.runtime.sendMessage({ type: "speak", text: message.text }));
+    voiceReady().then((ready) => {
+      if (!ready) return chrome.runtime.openOptionsPage();
+      return speakText(message.text);
+    });
   }
-  reply?.();
+  if (message?.type !== "speak") reply?.();
 });
