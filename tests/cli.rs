@@ -1,15 +1,20 @@
 use std::{path::PathBuf, process::Command, sync::OnceLock};
 
+fn profile_dir() -> PathBuf {
+    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    path.push("target");
+    path.push(if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    });
+    path
+}
+
 fn say_bin() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
-        let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        path.push("target");
-        path.push(if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        });
+        let mut path = profile_dir();
         path.push("examples");
         path.push(format!("say{}", std::env::consts::EXE_SUFFIX));
         assert!(
@@ -26,8 +31,31 @@ fn say_bin() -> PathBuf {
     .clone()
 }
 
+fn kdspeak_bin() -> PathBuf {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    BIN.get_or_init(|| {
+        let mut path = profile_dir();
+        path.push(format!("kdspeak{}", std::env::consts::EXE_SUFFIX));
+        assert!(
+            path.exists(),
+            "build the binary first: cargo build{}",
+            if cfg!(debug_assertions) {
+                ""
+            } else {
+                " --release"
+            }
+        );
+        path
+    })
+    .clone()
+}
+
 fn say() -> Command {
     Command::new(say_bin())
+}
+
+fn kdspeak() -> Command {
+    Command::new(kdspeak_bin())
 }
 
 #[test]
@@ -41,8 +69,28 @@ fn help_lists_flags() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("--speed"));
     assert!(stdout.contains("--expressiveness"));
+    assert!(stdout.contains("--volume"));
+    assert!(stdout.contains("--lexicon"));
     assert!(stdout.contains("--help"));
     assert!(stdout.contains("stdout"));
+}
+
+#[test]
+fn kdspeak_help_lists_flags() {
+    let out = kdspeak()
+        .arg("--help")
+        .output()
+        .expect("run kdspeak --help");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("usage: kdspeak"));
+    assert!(stdout.contains("--speed"));
+    assert!(stdout.contains("--volume"));
+    assert!(stdout.contains("--lexicon"));
 }
 
 #[test]

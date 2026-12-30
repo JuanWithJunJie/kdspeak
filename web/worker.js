@@ -26,8 +26,18 @@ async function download(url) {
 
 const handle = {
   async load({ model, config }) {
-    const bytes = typeof model === "string" ? await download(model) : new Uint8Array(await model.arrayBuffer());
-    const text = typeof config === "string" ? new TextDecoder().decode(await download(config)) : await config.text();
+    const bytes = typeof model === "string"
+      ? await download(model)
+      : model instanceof ArrayBuffer
+        ? new Uint8Array(model)
+        : ArrayBuffer.isView(model)
+          ? new Uint8Array(model.buffer, model.byteOffset, model.byteLength)
+          : new Uint8Array(await model.arrayBuffer());
+    const text = typeof config === "string" && !config.trimStart().startsWith("{")
+      ? new TextDecoder().decode(await download(config))
+      : typeof config === "string"
+        ? config
+        : await config.text();
     const wasm = await import(`./${build}/kdspeak.js`);
     await wasm.default();
     const next = new wasm.KDSpeak(bytes, text);
@@ -35,23 +45,32 @@ const handle = {
     tts = next;
     postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
   },
-  async speak({ id, text, speed, expressiveness }) {
+  async speak({ id, text, speed, expressiveness, volume }) {
     current = id;
     tts.speed = speed;
     tts.expressiveness = expressiveness;
+    tts.volume = volume ?? 1;
     const count = tts.sentenceCount(text);
     postMessage({ type: "plan", id, count, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
     for (let i = 0; i < count; i++) {
       await new Promise((r) => setTimeout(r)); // let a newer request or a stop in
       if (current !== id) return;
       const start = performance.now(), audio = tts.speakSentence(text, i);
-      postMessage({ type: "audio", id, audio, ms: performance.now() - start }, [audio.buffer]);
+      postMessage({ type: "audio", id, audio, pause: tts.sentencePause(text, i), ms: performance.now() - start }, [audio.buffer]);
     }
     postMessage({ type: "done", id });
   },
   addWord({ word, sinhala }) {
     if (!tts) throw new Error("voice is not loaded");
     tts.addWord(word, sinhala);
+  },
+  removeWord({ word }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.removeWord(word);
+  },
+  loadLexicon({ json }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.loadLexicon(json);
   },
   stop() { current = 0; },
 };

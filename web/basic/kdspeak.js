@@ -29,6 +29,36 @@ export class KDSpeak {
         wasm.kdspeak_addWord(this.__wbg_ptr, ptr0, len0, ptr1, len1);
     }
     /**
+     * Current lexicon as a JSON object of word to Sinhala spelling.
+     * @returns {string}
+     */
+    lexiconJson() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.kdspeak_lexiconJson(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * Merge a JSON object of word to Sinhala spelling into the lexicon.
+     * @param {string} json
+     * @returns {number}
+     */
+    loadLexicon(json) {
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.kdspeak_loadLexicon(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
      * `model`: bytes of the .onnx file. `config`: text of its .json file.
      * @param {Uint8Array | number[]} model
      * @param {string} config
@@ -73,6 +103,15 @@ export class KDSpeak {
         }
     }
     /**
+     * Drop a taught pronunciation. Built-in words go back to their default spelling.
+     * @param {string} word
+     */
+    removeWord(word) {
+        const ptr0 = passStringToWasm0(word, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.kdspeak_removeWord(this.__wbg_ptr, ptr0, len0);
+    }
+    /**
      * @returns {number}
      */
     get sampleRate() {
@@ -91,6 +130,19 @@ export class KDSpeak {
         return ret >>> 0;
     }
     /**
+     * Silence after sentence `index`, in milliseconds.
+     * @param {string} text
+     * @param {number} index
+     * @returns {number}
+     */
+    sentencePause(text, index) {
+        const val2 = +index;
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.kdspeak_sentencePause(this.__wbg_ptr, ptr0, len0, val2);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} v
      */
     set expressiveness(v) {
@@ -101,6 +153,12 @@ export class KDSpeak {
      */
     set speed(v) {
         wasm.kdspeak_set_speed(this.__wbg_ptr, v);
+    }
+    /**
+     * @param {number} v
+     */
+    set volume(v) {
+        wasm.kdspeak_set_volume(this.__wbg_ptr, v);
     }
     /**
      * English words with no known Sinhala spelling; these are not spoken.

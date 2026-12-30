@@ -1,5 +1,5 @@
-//! Written text -> speakable Sinhala: numbers, money, percent, acronyms,
-//! and splitting into sentences.
+//! Written text -> speakable Sinhala: numbers, money, percent, units,
+//! abbreviations, acronyms, and splitting into sentences.
 
 use crate::g2p::is_sinhala;
 use std::collections::HashMap;
@@ -485,6 +485,65 @@ impl Default for Normalizer {
 }
 
 impl Normalizer {
+    fn lexicon_key(word: &str) -> String {
+        if word.is_ascii() {
+            word.to_lowercase()
+        } else {
+            word.to_string()
+        }
+    }
+
+    /// Teach a pronunciation: `add_word("Colombo", "කොළඹ")`.
+    pub fn add_word(&mut self, word: &str, sinhala: &str) {
+        self.lexicon
+            .insert(Self::lexicon_key(word), sinhala.to_string());
+    }
+
+    /// Drop a taught pronunciation. Built-in words are restored to their default spelling.
+    pub fn remove_word(&mut self, word: &str) {
+        let key = Self::lexicon_key(word);
+        match Normalizer::default().lexicon.get(&key) {
+            Some(spoken) => {
+                self.lexicon.insert(key, spoken.clone());
+            }
+            None => {
+                self.lexicon.remove(&key);
+            }
+        }
+    }
+
+    /// Taught and built-in pronunciations, sorted by the written word.
+    pub fn words(&self) -> Vec<(String, String)> {
+        let mut rows: Vec<_> = self
+            .lexicon
+            .iter()
+            .map(|(word, sinhala)| (word.clone(), sinhala.clone()))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows
+    }
+
+    /// Load a JSON object of `{ "word": "සිංහල spelling" }` entries.
+    pub fn load_lexicon_json(&mut self, json: &str) -> Result<usize, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("lexicon JSON: {e}"))?;
+        let object = value
+            .as_object()
+            .ok_or_else(|| "lexicon JSON must be an object of word to spelling".to_string())?;
+        let mut added = 0;
+        for (word, sinhala) in object {
+            let Some(spoken) = sinhala.as_str() else {
+                return Err(format!("lexicon entry {word} must be a string"));
+            };
+            if word.trim().is_empty() || spoken.trim().is_empty() {
+                return Err("lexicon words and spellings must not be empty".into());
+            }
+            self.add_word(word, spoken);
+            added += 1;
+        }
+        Ok(added)
+    }
+
     /// Tokens, plus the Latin words nobody taught us to say.
     pub fn tokens(&self, text: &str) -> (Vec<Token>, Vec<String>) {
         let c: Vec<char> = text.chars().collect();
@@ -497,6 +556,11 @@ impl Normalizer {
         while i < c.len() {
             let start = i;
             let ch = c[i];
+            if let Some((spoken, end)) = day_part(&c, i) {
+                say(&mut out, spoken);
+                i = end;
+                continue;
+            }
             // Money: රු. 250 / Rs. 250 / Rs 250
             let money = [vec!['ර', 'ු'], vec!['R', 's'], vec!['R', 'S']]
                 .iter()
@@ -556,17 +620,24 @@ impl Normalizer {
                     .skip(1)
                     .take_while(|x| x.is_ascii_digit())
                     .collect();
-                let mut after = c[at..]
-                    .iter()
-                    .skip(1 + minute.len())
-                    .skip_while(|x| **x == ' ');
+                let after_at = (at + 1 + minute.len()).min(c.len());
+                let mut after = c[after_at..].iter().skip_while(|x| **x == ' ');
+                let day_follows =
+                    day_part(&c, after_at).is_some() || latin_day_part(&c, after_at).is_some() || {
+                        let mut k = after_at;
+                        while c.get(k) == Some(&' ') {
+                            k += 1;
+                        }
+                        day_part(&c, k).is_some()
+                    };
                 let is_time = minute.len() == 2
                     && match c.get(at) {
                         Some(':') => true,
                         Some('.') => {
                             !in_money
-                                && after.next() == Some(&'ට')
-                                && after.next().is_none_or(|x| !is_sinhala(*x))
+                                && (day_follows
+                                    || (after.next() == Some(&'ට')
+                                        && after.next().is_none_or(|x| !is_sinhala(*x))))
                         }
                         _ => false,
                     };
@@ -621,6 +692,16 @@ impl Normalizer {
                     }
                 }
                 say(&mut out, &spoken);
+                if time.is_some() {
+                    if let Some((spoken_part, end)) = latin_day_part(&c, i) {
+                        say(&mut out, spoken_part);
+                        i = end;
+                    }
+                }
+                if let Some((unit, end)) = take_unit(&c, i) {
+                    say(&mut out, unit);
+                    i = end;
+                }
                 // "250 ක්", "5ට", "10යි": the ending belongs to the number word.
                 let mut j = i;
                 while c.get(j) == Some(&' ') {
@@ -666,8 +747,21 @@ impl Normalizer {
                 }
                 continue;
             }
+            if ch == '\n' {
+                match out.last_mut() {
+                    Some(Token::Word(_)) => out.push(Token::Mark('\n')),
+                    Some(Token::Mark(mark))
+                        if matches!(*mark, '.' | '?' | '!' | ',' | ';' | ':') =>
+                    {
+                        *mark = '\n';
+                    }
+                    _ => {}
+                }
+                i += 1;
+                continue;
+            }
             let mark = match ch {
-                '.' | '…' | '\u{0df4}' | '\n' => Some('.'),
+                '.' | '…' | '\u{0df4}' => Some('.'),
                 ',' | '–' | '—' | '(' | ')' => Some(','),
                 '?' | '!' | ';' | ':' => Some(ch),
                 _ => None,
@@ -689,8 +783,8 @@ impl Normalizer {
     }
 }
 
-/// Split tokens into utterances: at . ? !, and at a comma (or a word gap)
-/// when a sentence grows past what the voice handles well.
+/// Split tokens into utterances: at . ? ! and paragraph breaks, and at a
+/// comma (or a word gap) when a sentence grows past what the voice handles well.
 pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
     const SOFT: usize = 22;
     const HARD: usize = 40;
@@ -701,7 +795,7 @@ pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
                 words += 1;
                 words >= HARD
             }
-            Token::Mark('.' | '?' | '!') => true,
+            Token::Mark('.' | '?' | '!' | '\n') => true,
             Token::Mark(_) => words >= SOFT,
         };
         now.push(t);
@@ -713,4 +807,86 @@ pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
     out.push(now);
     out.retain(|s| s.iter().any(|t| matches!(t, Token::Word(_))));
     out
+}
+
+/// Silence after a spoken sentence, in milliseconds.
+pub fn pause_ms(sentence: &[Token]) -> u32 {
+    match sentence.last() {
+        Some(Token::Mark(',' | ';' | ':')) => 120,
+        Some(Token::Mark('?' | '!')) => 320,
+        Some(Token::Mark('\n')) => 450,
+        _ => 220,
+    }
+}
+
+fn day_part(c: &[char], i: usize) -> Option<(&'static str, usize)> {
+    const FORMS: [(&[char], &str); 4] = [
+        (&['ප', 'ෙ', '.', 'ව', '.'], "පෙරවරු"),
+        (&['ප', 'ෙ', '.', 'ව'], "පෙරවරු"),
+        (&['ප', '.', 'ව', '.'], "පස්වරු"),
+        (&['ප', '.', 'ව'], "පස්වරු"),
+    ];
+    for (form, spoken) in FORMS {
+        if c[i..].starts_with(form) {
+            let end = i + form.len();
+            if c.get(end).is_none_or(|ch| !is_sinhala(*ch) && *ch != '.') {
+                return Some((spoken, end));
+            }
+        }
+    }
+    None
+}
+
+fn latin_day_part(c: &[char], i: usize) -> Option<(&'static str, usize)> {
+    let mut j = i;
+    while c.get(j) == Some(&' ') {
+        j += 1;
+    }
+    let start = j;
+    while c.get(j).is_some_and(|ch| ch.is_ascii_alphabetic()) {
+        j += 1;
+    }
+    if j == start {
+        return None;
+    }
+    let word: String = c[start..j].iter().collect::<String>().to_ascii_lowercase();
+    match word.as_str() {
+        "am" => Some(("පෙරවරු", j)),
+        "pm" => Some(("පස්වරු", j)),
+        _ => None,
+    }
+}
+
+fn take_unit(c: &[char], i: usize) -> Option<(&'static str, usize)> {
+    let mut j = i;
+    while c.get(j) == Some(&' ') {
+        j += 1;
+    }
+    if c.get(j) == Some(&'°') {
+        j += 1;
+        if matches!(c.get(j), Some('C' | 'c')) {
+            return Some(("සෙල්සියස්", j + 1));
+        }
+        return Some(("අංශක", j));
+    }
+    let start = j;
+    while c.get(j).is_some_and(|ch| ch.is_ascii_alphabetic()) {
+        j += 1;
+    }
+    if j == start {
+        return None;
+    }
+    let unit: String = c[start..j].iter().collect::<String>().to_ascii_lowercase();
+    let spoken = match unit.as_str() {
+        "km" => "කිලෝමීටර්",
+        "mm" => "මිලිමීටර්",
+        "cm" => "සෙන්ටිමීටර්",
+        "kg" => "කිලෝග්‍රෑම්",
+        "ml" => "මිලිලීටර්",
+        "m" => "මීටර්",
+        "g" => "ග්‍රෑම්",
+        "l" => "ලීටර්",
+        _ => return None,
+    };
+    Some((spoken, j))
 }

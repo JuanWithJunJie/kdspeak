@@ -1,4 +1,8 @@
-use kdspeak::{engine::ipa, g2p::Style, normalize::*};
+use kdspeak::{
+    engine::{apply_volume, ipa},
+    g2p::Style,
+    normalize::*,
+};
 
 fn said(t: &str) -> String {
     Normalizer::default()
@@ -116,6 +120,10 @@ fn never_panics_on_odd_input() {
         "7.30",
         "7.",
         "Rs",
+        "5km",
+        "30°C",
+        "පෙ.ව.",
+        "7.30 පෙ.ව.",
     ] {
         for s in sentences(Normalizer::default().tokens(t).0) {
             let _ = ipa(&s, Style::Espeak);
@@ -136,4 +144,79 @@ fn never_panics_on_odd_input() {
             let _ = ipa(&s, Style::Espeak);
         }
     }
+}
+
+#[test]
+fn units_and_abbreviations() {
+    assert_eq!(said("5km"), "පහ කිලෝමීටර්");
+    assert_eq!(said("5 km"), "පහ කිලෝමීටර්");
+    assert_eq!(said("10 kg"), "දහය කිලෝග්‍රෑම්");
+    assert_eq!(said("2.5 m"), "දෙක දශම පහ මීටර්");
+    assert_eq!(said("30°C"), "තිහ සෙල්සියස්");
+    assert_eq!(said("7.30 පෙ.ව."), "හතයි තිහ පෙරවරු");
+    assert_eq!(said("7:30 AM"), "හතයි තිහ පෙරවරු");
+    assert_eq!(said("6:15 pm"), "හයයි පහළොව පස්වරු");
+    assert_eq!(said("ප.ව. එන්න"), "පස්වරු එන්න");
+    // Existing readings stay the same.
+    assert_eq!(said("25%"), "සියයට විසිපහ");
+    assert_eq!(said("රු. 1,250.50 ක්"), "රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්");
+}
+
+#[test]
+fn pauses_follow_punctuation() {
+    assert_eq!(
+        pause_ms(&[Token::Word("ආයුබෝවන්".into()), Token::Mark(',')]),
+        120
+    );
+    let plan = |t: &str| sentences(Normalizer::default().tokens(t).0);
+    let stop = plan("ආයුබෝවන්.");
+    assert_eq!(pause_ms(&stop[0]), 220);
+    let question = plan("කොහොමද?");
+    assert_eq!(pause_ms(&question[0]), 320);
+    let shout = plan("නවත්තන්න!");
+    assert_eq!(pause_ms(&shout[0]), 320);
+    let para = plan("පළමු ඡේදය.\n\nදෙවන ඡේදය.");
+    assert_eq!(pause_ms(&para[0]), 450);
+}
+
+#[test]
+fn lexicon_json_round_trip() {
+    let mut n = Normalizer::default();
+    n.add_word("Colombo", "කොළඹ");
+    assert_eq!(said_with(&n, "Colombo"), "කොළඹ");
+    n.remove_word("Colombo");
+    assert_eq!(n.tokens("Colombo").1, ["Colombo"]);
+    n.remove_word("youtube");
+    assert_eq!(said_with(&n, "YouTube"), "යූටියුබ්");
+    let added = n
+        .load_lexicon_json(r#"{ "Colombo": "කොළඹ", "Galle": "ගාල්ල" }"#)
+        .unwrap();
+    assert_eq!(added, 2);
+    assert_eq!(said_with(&n, "Galle Colombo"), "ගාල්ල කොළඹ");
+    assert!(n.load_lexicon_json("[]").is_err());
+    assert!(n.load_lexicon_json(r#"{ "x": 1 }"#).is_err());
+}
+
+fn said_with(n: &Normalizer, t: &str) -> String {
+    n.tokens(t)
+        .0
+        .iter()
+        .map(|t| match t {
+            Token::Word(w) => w.clone(),
+            Token::Mark(c) => c.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn volume_scales_and_clamps() {
+    let mut audio = [0.5, -0.5];
+    apply_volume(&mut audio, 1.0);
+    assert_eq!(audio, [0.5, -0.5]);
+    apply_volume(&mut audio, 0.0);
+    assert_eq!(audio, [0.0, 0.0]);
+    let mut loud = [0.8];
+    apply_volume(&mut loud, 2.0);
+    assert_eq!(loud, [1.0]);
 }
