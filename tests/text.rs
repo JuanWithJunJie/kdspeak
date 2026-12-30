@@ -174,6 +174,9 @@ fn pauses_follow_punctuation() {
     assert_eq!(pause_ms(&stop[0]), 220);
     let question = plan("කොහොමද?");
     assert_eq!(pause_ms(&question[0]), 320);
+    let bare = plan("ඔයාට කොහොමද");
+    assert_eq!(pause_ms(&bare[0]), 320);
+    assert!(kdspeak::normalize::is_question(&bare[0]));
     let shout = plan("නවත්තන්න!");
     assert_eq!(pause_ms(&shout[0]), 320);
     let para = plan("පළමු ඡේදය.\n\nදෙවන ඡේදය.");
@@ -254,6 +257,15 @@ fn fractions_ranges_and_math() {
     assert_eq!(said("2/5"), "දෙක බෙදීම පහ");
     assert_eq!(said("10-20"), "දහයේ සිට විස්ස දක්වා");
     assert_eq!(said("10-20-30"), "දහය විස්ස තිහ");
+    assert_eq!(
+        said("1234 5678 9012"),
+        "එක දෙක තුන හතර පහ හය හත අට නවය බින්දුව එක දෙක"
+    );
+    assert_eq!(
+        said("199012345678"),
+        "එක නවය නවය බින්දුව එක දෙක තුන හතර පහ හය හත අට"
+    );
+    assert_eq!(said("45 ක්"), "හතළිස්පහක්");
     assert_eq!(said("2026-12-26"), "දෙදහස් විසිහය දෙසැම්බර් විසිහයවෙනිදා");
     assert_eq!(said("3 × 4"), "තුන ගුණ කිරීම හතර");
     assert_eq!(said("-5"), "ඍණ පහ");
@@ -280,6 +292,12 @@ fn ssml_subset() {
         "කොළඹ"
     );
     assert_eq!(said("ආයුබෝවන්"), "ආයුබෝවන්");
+    let emphasised = said("*නවත්තන්න*");
+    assert!(emphasised.contains("නවත්තන්න"), "{emphasised}");
+    assert!(!emphasised.contains('*'), "{emphasised}");
+    let ssml_emphasis = said("<speak>මෙය <emphasis>වැදගත්</emphasis> ය.</speak>");
+    assert!(ssml_emphasis.contains("වැදගත්"), "{ssml_emphasis}");
+    assert!(!ssml_emphasis.contains('*'), "{ssml_emphasis}");
     let _ = Normalizer::default().tokens("<speak><break");
 }
 
@@ -306,6 +324,35 @@ fn singlish_is_optional() {
         assert_eq!(said_with(&n, latin), sinhala);
     }
     assert_eq!(said_with(&n, "YouTube"), "යූටියුබ්");
+}
+
+#[test]
+fn spell_unknown_is_optional() {
+    let mut n = Normalizer::default();
+    assert_eq!(n.tokens("hello මම").1, ["hello"]);
+    n.spell_unknown = true;
+    assert_eq!(said_with(&n, "hello මම"), "එච් ඊ එල් එල් ඕ මම");
+    assert!(n.tokens("hello මම").1.is_empty());
+    n.singlish = true;
+    assert_eq!(said_with(&n, "ayubowan"), "ආයුබෝවන්");
+    assert_eq!(said_with(&n, "hello"), "එච් ඊ එල් එල් ඕ");
+}
+
+#[test]
+fn phoneme_overrides_round_trip() {
+    let mut n = Normalizer::default();
+    n.add_phonemes("Colombo", "kˈoɭəmboː");
+    assert_eq!(n.phonemes_for("Colombo"), Some("kˈoɭəmboː"));
+    n.remove_phonemes("Colombo");
+    assert_eq!(n.phonemes_for("Colombo"), None);
+    let added = n
+        .load_phonemes_json(r#"{ "KDSpeak": "keː dˈiː spiːk" }"#)
+        .unwrap();
+    assert_eq!(added, 1);
+    let tokens = n.tokens("KDSpeak").0;
+    let ipa = kdspeak::engine::ipa_with(&tokens, Style::Espeak, Some(&n));
+    assert!(ipa.contains("spiːk"), "{ipa}");
+    assert!(n.load_phonemes_json("[]").is_err());
 }
 
 #[test]

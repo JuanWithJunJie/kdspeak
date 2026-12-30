@@ -23,6 +23,7 @@ pub mod engine;
 pub mod g2p;
 pub mod normalize;
 pub mod ssml;
+pub mod subtitles;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
@@ -147,6 +148,45 @@ mod wasm {
         #[wasm_bindgen(setter, js_name = singlish)]
         pub fn set_singlish(&mut self, on: bool) {
             self.0.set_singlish(on);
+        }
+
+        /// Spell leftover unknown Latin words with letter names when `on` is true.
+        #[wasm_bindgen(setter, js_name = spellUnknown)]
+        pub fn set_spell_unknown(&mut self, on: bool) {
+            self.0.set_spell_unknown(on);
+        }
+
+        /// Pin IPA phonemes: addPhonemes("Colombo", "kˈoɭəmboː").
+        #[wasm_bindgen(js_name = addPhonemes)]
+        pub fn add_phonemes(&mut self, word: &str, ipa: &str) {
+            self.0.add_phonemes(word, ipa);
+        }
+
+        /// Drop a phoneme override.
+        #[wasm_bindgen(js_name = removePhonemes)]
+        pub fn remove_phonemes(&mut self, word: &str) {
+            self.0.remove_phonemes(word);
+        }
+
+        /// Current phoneme overrides as a JSON object of word to IPA.
+        #[wasm_bindgen(js_name = phonemesJson)]
+        pub fn phonemes_json(&self) -> String {
+            let map: std::collections::BTreeMap<_, _> =
+                self.0.normalizer.phoneme_overrides().into_iter().collect();
+            serde_json::to_string(&map).unwrap_or_else(|_| "{}".into())
+        }
+
+        /// Merge a JSON object of word to IPA into the phoneme overrides.
+        #[wasm_bindgen(js_name = loadPhonemes)]
+        pub fn load_phonemes(&mut self, json: &str) -> Result<usize, String> {
+            self.0.normalizer.load_phonemes_json(json)
+        }
+
+        /// SRT (`"srt"`) or WebVTT (`"vtt"`) for `text`.
+        pub fn subtitles(&self, text: &str, format: &str) -> Result<String, String> {
+            let format = crate::subtitles::Format::parse(format)
+                .ok_or_else(|| "format must be srt or vtt".to_string())?;
+            self.0.subtitles(text, format)
         }
 
         /// Spoken words of sentence `index`, for highlighting in the demo.

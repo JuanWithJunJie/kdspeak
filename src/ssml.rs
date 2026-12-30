@@ -47,6 +47,11 @@ fn parse(text: &str) -> Vec<Piece> {
                 buf.push_str(&say_as(&interpret, &inner));
             }
             Tag::Sub { alias } => buf.push_str(&alias),
+            Tag::Emphasis { inner } => {
+                buf.push('*');
+                buf.push_str(&inner);
+                buf.push('*');
+            }
             Tag::Skip => {}
         }
     }
@@ -67,6 +72,7 @@ enum Tag {
     Break(u32),
     SayAs { interpret: String, inner: String },
     Sub { alias: String },
+    Emphasis { inner: String },
     Skip,
 }
 
@@ -171,6 +177,10 @@ fn read_tag(chars: &[char], start: usize) -> Option<(Tag, usize)> {
             let alias = attr(&attrs, "alias").unwrap_or_default();
             let (_, end) = take_until_close(chars, i, "sub");
             Some((Tag::Sub { alias }, end))
+        }
+        "emphasis" => {
+            let (inner, end) = take_until_close(chars, i, "emphasis");
+            Some((Tag::Emphasis { inner }, end))
         }
         _ => Some((Tag::Skip, i)),
     }
@@ -291,5 +301,14 @@ mod tests {
         let _ = expand("<speak><break");
         let _ = expand("<speak><say-as>12");
         let _ = expand("<speak><unknown>මම</unknown></speak>");
+        let emphasised = expand("<speak>මෙය <emphasis>වැදගත්</emphasis> ය.</speak>");
+        let text: String = emphasised
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(text.contains("*වැදගත්*"), "{text}");
     }
 }

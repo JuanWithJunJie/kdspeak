@@ -369,7 +369,7 @@ fn numeral(s: &str) -> String {
     });
     let fraction = fraction.as_deref();
     // Phone numbers and codes are read digit by digit.
-    let mut out = if (plain.len() > 1 && plain.starts_with('0')) || plain.len() > 12 {
+    let mut out = if (plain.len() > 1 && plain.starts_with('0')) || plain.len() >= 12 {
         digits(&plain)
     } else {
         number(plain.parse().unwrap_or(0))
@@ -423,8 +423,12 @@ pub enum Token {
 
 pub struct Normalizer {
     pub lexicon: HashMap<String, String>,
+    /// Written word to IPA phonemes. These win over the spelling lexicon.
+    pub phonemes: HashMap<String, String>,
     /// When true, unknown Latin tokens may be read as romanised Sinhala.
     pub singlish: bool,
+    /// When true, leftover unknown Latin words are spelled with letter names.
+    pub spell_unknown: bool,
 }
 
 impl Default for Normalizer {
@@ -523,7 +527,9 @@ impl Default for Normalizer {
                 .iter()
                 .map(|(a, b)| (a.to_string(), b.to_string()))
                 .collect(),
+            phonemes: HashMap::new(),
             singlish: false,
+            spell_unknown: false,
         }
     }
 }
@@ -565,6 +571,57 @@ impl Normalizer {
             .collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
         rows
+    }
+
+    /// Pin the IPA phonemes of a written word: `add_phonemes("Colombo", "kˈoɭəmboː")`.
+    pub fn add_phonemes(&mut self, word: &str, ipa: &str) {
+        self.phonemes
+            .insert(Self::lexicon_key(word), ipa.trim().to_string());
+    }
+
+    /// Drop a phoneme override.
+    pub fn remove_phonemes(&mut self, word: &str) {
+        self.phonemes.remove(&Self::lexicon_key(word));
+    }
+
+    /// Phoneme overrides, sorted by the written word.
+    pub fn phoneme_overrides(&self) -> Vec<(String, String)> {
+        let mut rows: Vec<_> = self
+            .phonemes
+            .iter()
+            .map(|(word, ipa)| (word.clone(), ipa.clone()))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows
+    }
+
+    /// IPA override for `word`, if one has been taught.
+    pub fn phonemes_for(&self, word: &str) -> Option<&str> {
+        self.phonemes
+            .get(word)
+            .or_else(|| self.phonemes.get(&Self::lexicon_key(word)))
+            .map(String::as_str)
+    }
+
+    /// Load a JSON object of `{ "word": "ipa phonemes" }` entries.
+    pub fn load_phonemes_json(&mut self, json: &str) -> Result<usize, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("phoneme JSON: {e}"))?;
+        let object = value
+            .as_object()
+            .ok_or_else(|| "phoneme JSON must be an object of word to IPA".to_string())?;
+        let mut added = 0;
+        for (word, ipa) in object {
+            let Some(spoken) = ipa.as_str() else {
+                return Err(format!("phoneme entry {word} must be a string"));
+            };
+            if word.trim().is_empty() || spoken.trim().is_empty() {
+                return Err("phoneme words and IPA must not be empty".into());
+            }
+            self.add_phonemes(word, spoken);
+            added += 1;
+        }
+        Ok(added)
     }
 
     /// Load a JSON object of `{ "word": "සිංහල spelling" }` entries.
@@ -616,6 +673,22 @@ impl Normalizer {
         while i < c.len() {
             let start = i;
             let ch = c[i];
+            if ch == '*' {
+                if let Some(end) = c[i + 1..].iter().position(|&x| x == '*') {
+                    let inner: String = c[i + 1..i + 1 + end].iter().collect();
+                    if !inner.trim().is_empty() {
+                        out.push(Token::Break(90));
+                        let (tokens, skipped) = self.tokens_plain(&inner);
+                        out.extend(tokens);
+                        unknown.extend(skipped);
+                        out.push(Token::Break(90));
+                        i = i + 1 + end + 1;
+                        continue;
+                    }
+                }
+                i += 1;
+                continue;
+            }
             if let Some((spoken, end)) = day_part(&c, i) {
                 say(&mut out, spoken);
                 i = end;
@@ -664,6 +737,11 @@ impl Normalizer {
             }
             if is_digit(ch) {
                 if let Some((spoken, end)) = take_phone(&c, start) {
+                    say(&mut out, &spoken);
+                    i = end;
+                    continue;
+                }
+                if let Some((spoken, end)) = take_grouped_identifier(&c, start) {
                     say(&mut out, &spoken);
                     i = end;
                     continue;
@@ -827,9 +905,13 @@ impl Normalizer {
                     i += 1;
                 }
                 let s: String = c[start..i].iter().collect();
-                match self.lexicon.get(&s) {
-                    Some(v) => say(&mut out, v),
-                    None => out.push(Token::Word(s)),
+                if self.phonemes_for(&s).is_some() {
+                    out.push(Token::Word(s));
+                } else {
+                    match self.lexicon.get(&s) {
+                        Some(v) => say(&mut out, v),
+                        None => out.push(Token::Word(s)),
+                    }
                 }
                 continue;
             }
@@ -838,7 +920,9 @@ impl Normalizer {
                     i += 1;
                 }
                 let s: String = c[start..i].iter().collect();
-                if let Some(v) = self
+                if self.phonemes_for(&s).is_some() {
+                    out.push(Token::Word(s));
+                } else if let Some(v) = self
                     .lexicon
                     .get(&s)
                     .or_else(|| self.lexicon.get(&s.to_lowercase()))
@@ -851,9 +935,13 @@ impl Normalizer {
                 } else if self.singlish {
                     if let Some(spoken) = singlish_word(&s) {
                         say(&mut out, spoken);
+                    } else if self.spell_unknown {
+                        s.chars().for_each(|x| say(&mut out, letter_name(x)));
                     } else {
                         unknown.push(s);
                     }
+                } else if self.spell_unknown {
+                    s.chars().for_each(|x| say(&mut out, letter_name(x)));
                 } else {
                     unknown.push(s);
                 }
@@ -935,6 +1023,18 @@ pub fn sentences(tokens: Vec<Token>) -> Vec<Vec<Token>> {
     out
 }
 
+/// True when the last spoken word is a Sinhala question ending in ද.
+pub fn is_question(sentence: &[Token]) -> bool {
+    if matches!(sentence.last(), Some(Token::Mark('?'))) {
+        return true;
+    }
+    sentence.iter().rev().find_map(|token| match token {
+        Token::Word(word) => Some(word.ends_with('ද')),
+        Token::Mark('.' | '!' | '\n') => None,
+        _ => None,
+    }) == Some(true)
+}
+
 /// Silence after a spoken sentence, in milliseconds.
 pub fn pause_ms(sentence: &[Token]) -> u32 {
     match sentence.last() {
@@ -942,6 +1042,7 @@ pub fn pause_ms(sentence: &[Token]) -> u32 {
         Some(Token::Break(ms)) => *ms,
         Some(Token::Mark('?' | '!')) => 320,
         Some(Token::Mark('\n')) => 450,
+        _ if is_question(sentence) => 320,
         _ => 220,
     }
 }
@@ -1107,9 +1208,16 @@ fn take_hyphen_sequence(c: &[char], start: usize) -> Option<(String, usize)> {
     if c.get(i).is_some_and(|ch| is_digit(*ch) || *ch == '-') {
         return None;
     }
+    let identifier = groups.iter().any(|group| group.len() >= 4);
     let spoken = groups
         .iter()
-        .map(|group| numeral(group))
+        .map(|group| {
+            if identifier {
+                digits(group)
+            } else {
+                numeral(group)
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
     Some((spoken, i))
@@ -1144,6 +1252,53 @@ fn take_intl_phone(c: &[char], start: usize) -> Option<(String, usize)> {
         return None;
     }
     Some((format!("ප්ලස් {}", digits(&digits_only)), i))
+}
+
+/// Space-separated digit groups such as `1234 5678 9012`, read digit by digit.
+fn take_grouped_identifier(c: &[char], start: usize) -> Option<(String, usize)> {
+    if start > 0 && (is_digit(c[start - 1]) || c[start - 1] == ',' || c[start - 1] == '.') {
+        return None;
+    }
+    let mut i = start;
+    let mut groups: Vec<String> = Vec::new();
+    loop {
+        let group_start = i;
+        while i < c.len() && is_digit(c[i]) {
+            i += 1;
+        }
+        let len = i - group_start;
+        if !(2..=6).contains(&len) {
+            return None;
+        }
+        groups.push(
+            c[group_start..i]
+                .iter()
+                .map(|ch| sinhala_digit(*ch).unwrap_or(*ch))
+                .collect(),
+        );
+        if c.get(i) == Some(&' ') && c.get(i + 1).is_some_and(|ch| is_digit(*ch)) {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    let total: usize = groups.iter().map(String::len).sum();
+    if groups.len() < 2 || total < 8 {
+        return None;
+    }
+    if c.get(i)
+        .is_some_and(|ch| is_digit(*ch) || matches!(ch, '-' | '/' | '.' | ','))
+    {
+        return None;
+    }
+    Some((
+        groups
+            .iter()
+            .map(|group| digits(group))
+            .collect::<Vec<_>>()
+            .join(" "),
+        i,
+    ))
 }
 
 fn take_phone(c: &[char], start: usize) -> Option<(String, usize)> {
