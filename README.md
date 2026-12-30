@@ -13,7 +13,8 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A built-in word list covers common English words such as "computer", "YouTube", month names and days of the week. You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
-- **Speed and expressiveness controls**, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations in the web demo.
+- **Speed, expressiveness and volume controls**, punctuation-aware pauses, WAV download, an audio player, a phoneme view with a copy button, and a panel for teaching word pronunciations, including JSON import and export.
+- **Units and abbreviations.** Forms such as `5km`, `30°C`, `7:30 AM` and `පෙ.ව.` are read in Sinhala.
 - **Voice support.** Piper VITS voices work today. The runner also supports tiny-voca voices trained with Sinhala symbols.
 
 ## Quick start
@@ -41,29 +42,31 @@ curl -LO https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-di
 Then synthesize a WAV file:
 
 ```sh
-cargo run --release --example say -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
+cargo run --release -- si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json "ආයුබෝවන්" hello.wav
 ```
 
-`say` also accepts `--speed`, `--expressiveness` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout:
+The `kdspeak` binary accepts `--speed`, `--volume`, `--expressiveness`, `--lexicon` and `--help`. Use `-` as the text to read stdin, and `-` as the output path to write the WAV to stdout. The `say` example still works with the same flags.
 
 ```sh
-echo "ආයුබෝවන්" | cargo run --release --example say -- --speed 1.1 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
+echo "ආයුබෝවන්" | cargo run --release -- --speed 1.1 --volume 0.9 si_LK-dilu-medium.onnx si_LK-dilu-medium.onnx.json - hello.wav
 ```
 
 Set `EXPRESSIVENESS` (0 to 1) to change how much the voice varies, for example `EXPRESSIVENESS=0.2 cargo run ...`. The `--expressiveness` flag overrides that variable.
 
 ### From JavaScript
 
-```js
-import init, { KDSpeak } from "./simd/kdspeak.js";
+Use the typed helper in `js/`, or import a WebAssembly build directly:
 
-await init();
-const tts = new KDSpeak(modelBytes, configText);
+```js
+import { createEngine } from "./js/index.js";
+
+const tts = await createEngine({ model: modelBytes, config: configText, wasmBase: "./web" });
 tts.addWord("Colombo", "කොළඹ");          // teach a word
+tts.volume = 1;
 const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at tts.sampleRate
 ```
 
-`web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence.
+`web/worker.js` shows how to pick the fastest build the browser supports and how to speak sentence by sentence. See [js/README.md](js/README.md).
 
 ### From Rust
 
@@ -71,6 +74,7 @@ const samples = tts.synthesize("ආයුබෝවන්"); // Float32Array at t
 use kdspeak::engine::Tts;
 
 let mut tts = Tts::new(std::fs::read("voice.onnx")?, std::fs::read_to_string("voice.onnx.json")?)?;
+tts.volume = 1.0;
 let audio: Vec<f32> = tts.synthesize("ආයුබෝවන්")?;
 ```
 
@@ -108,11 +112,13 @@ The voice model is not part of this repository. It is downloaded from Hugging Fa
 
 ## Project layout
 
-- `src/normalize.rs`: numbers, rupees, percent, acronyms, sentence splitting, and the word list for English words
+- `src/normalize.rs`: numbers, rupees, percent, units, abbreviations, acronyms, sentence splitting, and the word list for English words
 - `src/g2p.rs`: Sinhala letters to phonemes
 - `src/engine.rs`: runs the voice with RTen
-- `src/lib.rs`: the WebAssembly bindings
+- `src/lib.rs`: the public crate docs and the WebAssembly bindings
+- `src/bin/kdspeak.rs`: the command-line synthesizer
 - `web/`: the demo page, the worker, and the WebAssembly builds
+- `js/`: typed JavaScript helpers for embedding the engine
 - `examples/`: `say` writes a WAV file, `compare` checks phonemes against expected output
 
 ## Contributing
@@ -121,9 +127,10 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- More normalizer coverage: units and mixed Sinhala and English text
+- Singlish input, SSML-style markup, and more mixed Sinhala and English coverage
 - A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
+- Python bindings, a local HTTP server, and a C ABI
 
 ## License
 

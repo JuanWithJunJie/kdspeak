@@ -35,23 +35,32 @@ const handle = {
     tts = next;
     postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
   },
-  async speak({ id, text, speed, expressiveness }) {
+  async speak({ id, text, speed, expressiveness, volume }) {
     current = id;
     tts.speed = speed;
     tts.expressiveness = expressiveness;
+    tts.volume = volume ?? 1;
     const count = tts.sentenceCount(text);
     postMessage({ type: "plan", id, count, phonemes: tts.phonemes(text), skipped: tts.skippedWords(text) });
     for (let i = 0; i < count; i++) {
       await new Promise((r) => setTimeout(r)); // let a newer request or a stop in
       if (current !== id) return;
       const start = performance.now(), audio = tts.speakSentence(text, i);
-      postMessage({ type: "audio", id, audio, ms: performance.now() - start }, [audio.buffer]);
+      postMessage({ type: "audio", id, audio, pause: tts.sentencePause(text, i), ms: performance.now() - start }, [audio.buffer]);
     }
     postMessage({ type: "done", id });
   },
   addWord({ word, sinhala }) {
     if (!tts) throw new Error("voice is not loaded");
     tts.addWord(word, sinhala);
+  },
+  removeWord({ word }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.removeWord(word);
+  },
+  loadLexicon({ json }) {
+    if (!tts) throw new Error("voice is not loaded");
+    tts.loadLexicon(json);
   },
   stop() { current = 0; },
 };

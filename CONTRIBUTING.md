@@ -48,7 +48,7 @@ echo '[["ආයුබෝවන්", "ˈaːjubˌoːwən"]]' | cargo run --release
 1. Look through the [open issues](https://github.com/kdjayakody/kdspeak/issues), especially those labeled `good first issue`, or open a new issue to discuss a larger change.
 2. Keep each pull request focused on one change.
 3. Add or update tests in `tests/` when you change the normalizer or the phoneme rules.
-4. Run `cargo test --release` and make sure it passes.
+4. Run `cargo fmt --all -- --check`, `cargo clippy --release --all-targets -- -D warnings` and `cargo test --release` and make sure they pass.
 5. Describe what changed and why in plain language.
 
 ## Reporting pronunciation problems

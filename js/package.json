@@ -1,0 +1,26 @@
+{
+  "name": "kdspeak",
+  "version": "0.1.0",
+  "description": "Offline Sinhala text-to-speech for the browser, using the KDSpeak WebAssembly engine",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kdjayakody/kdspeak.git"
+  },
+  "homepage": "https://kdjayakody.github.io/kdspeak/",
+  "keywords": ["sinhala", "tts", "wasm", "speech"]
+}
