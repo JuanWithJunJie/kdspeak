@@ -18,11 +18,15 @@
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
   label { display: flex; align-items: center; gap: 10px; flex: 1 1 240px }
   input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent) }
+  input[type=text] { flex: 1 1 140px; min-width: 0; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
   #status { min-height: 1.6em; margin: 14px 0 0; color: var(--soft) }
   #status.bad { color: light-dark(#a52a1c, #ff9c8c) }
   details { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--soft) }
   summary { cursor: pointer }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace }
+  #taught { list-style: none; padding: 0; margin: 12px 0 0 }
+  #taught li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px }
+  #taught span { flex: 1 1 180px }
 </style>
 <main>
   <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
@@ -38,6 +42,16 @@
   </div>
   <p id="status" role="status"></p>
   <details>
+    <summary>වචන උච්චාරණය උගන්වන්න</summary>
+    <p>English වචනයක් සහ ඒක කියවන සිංහල අකුරු ලියන්න. මේ ලැයිස්තුව මේ බ්‍රවුසරයේ තියාගනී.</p>
+    <form id="teach" class="row">
+      <input id="eng" type="text" autocomplete="off" placeholder="English word" aria-label="English word">
+      <input id="sin" type="text" autocomplete="off" placeholder="සිංහල අකුරු" aria-label="සිංහල අකුරු">
+      <button class="main" type="submit">එකතු කරන්න</button>
+    </form>
+    <ul id="taught"></ul>
+  </details>
+  <details>
     <summary>වෙනත් voice එකක්</summary>
     <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න.</p>
     <input id="files" type="file" multiple accept=".onnx,.json" aria-label="voice files">
@@ -48,12 +62,54 @@
   // Dilu: Sinhala female Piper voice, MIT licence. Host your own copy for production.
   const base = "https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-dilu-medium.onnx";
   const $ = (id) => document.getElementById(id);
+  const STORE = "kdspeak-lexicon";
   const worker = new Worker("./worker.js", { type: "module" });
-  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0;
+  let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], spent = 0, ready = false;
 
   const status = (text, bad) => { $("status").textContent = text; $("status").classList.toggle("bad", !!bad); };
+  const readStore = () => {
+    try { return JSON.parse(localStorage.getItem(STORE) || "{}"); } catch { return {}; }
+  };
+  const writeStore = (words) => localStorage.setItem(STORE, JSON.stringify(words));
+  const teach = (word, sinhala) => {
+    const key = word.trim();
+    const spoken = sinhala.trim();
+    if (!key || !spoken) return false;
+    const words = readStore();
+    words[key.toLowerCase()] = spoken;
+    writeStore(words);
+    if (ready) worker.postMessage({ type: "addWord", word: key, sinhala: spoken });
+    renderTaught();
+    return true;
+  };
+  const applyWords = () => {
+    for (const [word, sinhala] of Object.entries(readStore())) {
+      worker.postMessage({ type: "addWord", word, sinhala });
+    }
+  };
+  const renderTaught = () => {
+    const words = Object.entries(readStore());
+    $("taught").replaceChildren(...words.map(([word, sinhala]) => {
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `${word} → ${sinhala}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "ඉවත් කරන්න";
+      remove.onclick = () => {
+        const next = readStore();
+        delete next[word];
+        writeStore(next);
+        renderTaught();
+        status("ඉවත් කළා. Voice එක නැවත load වූ පසු ඒ වචනය යෙදෙන්නේ නෑ.");
+      };
+      item.append(label, remove);
+      return item;
+    }));
+  };
   const load = (model, config) => {
     halt();
+    ready = false;
     $("speak").disabled = true;
     status("Voice එක load වෙනවා…");
     worker.postMessage({ type: "load", model, config });
@@ -71,6 +127,8 @@
     if (m.type === "progress") status(`Voice එක බාගන්නවා… ${(m.got / 1e6).toFixed(0)}${m.total ? " / " + (m.total / 1e6).toFixed(0) : ""} MB (පළමු වතාවට විතරයි)`);
     if (m.type === "ready") {
       ({ sampleRate: rate, build } = m);
+      ready = true;
+      applyWords();
       $("speak").disabled = false;
       status("සූදානම්.");
     }
@@ -134,6 +192,17 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  $("teach").onsubmit = (event) => {
+    event.preventDefault();
+    if (!teach($("eng").value, $("sin").value)) {
+      status("English වචනය සහ සිංහල අකුරු දෙකම ලියන්න.", true);
+      return;
+    }
+    $("eng").value = "";
+    $("sin").value = "";
+    status("වචනය එකතු කළා.");
+  };
+  renderTaught();
   load(base, base + ".json");
 </script>
 </html>
