@@ -9,7 +9,7 @@ Sinhala text-to-speech in pure Rust. KDSpeak runs in the browser through WebAsse
 - **Pure Rust engine.** The ONNX voice runs on [RTen](https://github.com/robertknight/rten), so there is no Python or native library to install.
 - **Browser and native.** The same code builds to WebAssembly for the web and to a normal library or command-line tool.
 - **On-device and offline-first.** After the voice is downloaded once, the browser keeps it in its cache and synthesis happens locally.
-- **Sinhala text normalizer.** Numbers, rupees and cents, percentages, clock times, phone numbers read digit by digit, and short acronyms spelled out are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
+- **Sinhala text normalizer.** Numbers, rupees and cents, percentages, clock times, dates such as `2026-12-26`, ordinals such as `1st`, phone numbers read digit by digit, and short acronyms spelled out are turned into the words a reader would say. For example, `රු. 1,250.50` is read as `රුපියල් එක්දහස් දෙසිය පනහයි සත පනහක්`.
 - **Sinhala letters to phonemes.** One style matches the eSpeak NG `si` phonemes that Piper voices are trained on, and a second, natural style is meant for voices trained from scratch.
 - **English words.** A small built-in word list covers common English words such as "computer" and "YouTube". You can teach more with `addWord`, and unknown English words are reported instead of being mispronounced.
 - **Streaming playback.** The web demo speaks one sentence at a time, so long text starts playing quickly.
@@ -121,7 +121,7 @@ Contributions are welcome, from fixing a mispronounced word to adding tests or i
 
 ## Roadmap
 
-- More normalizer coverage: dates, ordinals, units, and mixed Sinhala and English text
+- More normalizer coverage: units and mixed Sinhala and English text
 - A larger English-to-Sinhala word list, and a way to load your own list in the web demo
 - A voice picker in the web demo
 - More Sinhala voices, including a Sinhala tiny-voca voice
