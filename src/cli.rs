@@ -10,11 +10,13 @@ use std::{
 
 const USAGE: &str = "\
 usage: kdspeak [OPTIONS] MODEL CONFIG TEXT OUT.wav
+       kdspeak serve --model MODEL --config CONFIG [--bind 127.0.0.1:59125]
 
 Options:
   --speed <value>           Speech speed (default 1.0; larger is faster)
   --expressiveness <value>  Piper expressiveness from 0 to 1
   --volume <value>          Loudness (default 1.0; 0 is silence)
+  --pitch <value>           Pitch (default 1.0; larger is higher)
   --lexicon <file.json>     Extra pronunciations as a JSON object
   --singlish                Read unknown Latin words as romanised Sinhala
   --help                    Show this help
@@ -24,6 +26,9 @@ Put -- before arguments to treat all following arguments as positional, for exam
 OUT.wav is the output path. Use - to write the WAV to stdout.
 
 The EXPRESSIVENESS environment variable is still read when --expressiveness is omitted.
+
+`kdspeak serve` keeps the voice loaded and answers POST /speak with JSON
+{\"text\":\"...\",\"speed\":1.0} as audio/wav. It binds to 127.0.0.1 unless --bind is set.
 ";
 
 #[derive(Debug)]
@@ -35,6 +40,7 @@ struct Args {
     speed: Option<f32>,
     expressiveness: Option<f32>,
     volume: Option<f32>,
+    pitch: Option<f32>,
     lexicon: Option<String>,
     singlish: bool,
 }
@@ -43,6 +49,7 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut speed = None;
     let mut expressiveness = None;
     let mut volume = None;
+    let mut pitch = None;
     let mut lexicon = None;
     let mut singlish = false;
     let mut positional = Vec::new();
@@ -78,6 +85,14 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
                         .map_err(|_| format!("invalid --volume value: {value}"))?,
                 );
             }
+            "--pitch" => {
+                let value = args.next().ok_or("--pitch needs a value")?;
+                pitch = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --pitch value: {value}"))?,
+                );
+            }
             "--lexicon" => {
                 lexicon = Some(args.next().ok_or("--lexicon needs a file path")?);
             }
@@ -106,6 +121,14 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
                         .map_err(|_| format!("invalid --volume value: {value}"))?,
                 );
             }
+            other if other.starts_with("--pitch=") => {
+                let value = &other["--pitch=".len()..];
+                pitch = Some(
+                    value
+                        .parse()
+                        .map_err(|_| format!("invalid --pitch value: {value}"))?,
+                );
+            }
             other if other.starts_with("--lexicon=") => {
                 lexicon = Some(other["--lexicon=".len()..].to_string());
             }
@@ -128,6 +151,7 @@ fn parse_args(raw: impl IntoIterator<Item = String>) -> Result<Args, String> {
         speed,
         expressiveness,
         volume,
+        pitch,
         lexicon,
         singlish,
     })
@@ -144,7 +168,11 @@ fn read_text(text: &str) -> Result<String, Box<dyn std::error::Error>> {
 
 /// Run the command-line synthesizer. `program` is only used in messages.
 pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let parsed = match parse_args(env::args().skip(1)) {
+    let raw: Vec<String> = env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("serve") {
+        return run_serve(&raw[1..]);
+    }
+    let parsed = match parse_args(raw) {
         Ok(args) => args,
         Err(msg) if msg == "help" => {
             print!(
@@ -168,6 +196,9 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(volume) = parsed.volume {
         tts.volume = volume;
+    }
+    if let Some(pitch) = parsed.pitch {
+        tts.pitch = pitch;
     }
     if let Some(expressiveness) = parsed.expressiveness {
         tts.expressiveness = Some(expressiveness);
@@ -211,6 +242,49 @@ pub fn run(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn run_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut model = None;
+    let mut config = None;
+    let mut bind = "127.0.0.1:59125".to_string();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => {
+                print!("{USAGE}");
+                return Ok(());
+            }
+            "--model" => {
+                i += 1;
+                model = Some(args.get(i).ok_or("--model needs a path")?.clone());
+            }
+            "--config" => {
+                i += 1;
+                config = Some(args.get(i).ok_or("--config needs a path")?.clone());
+            }
+            "--bind" => {
+                i += 1;
+                bind = args.get(i).ok_or("--bind needs an address")?.clone();
+            }
+            other if other.starts_with("--model=") => {
+                model = Some(other["--model=".len()..].to_string());
+            }
+            other if other.starts_with("--config=") => {
+                config = Some(other["--config=".len()..].to_string());
+            }
+            other if other.starts_with("--bind=") => {
+                bind = other["--bind=".len()..].to_string();
+            }
+            other => return Err(format!("unknown serve option {other}\n{USAGE}").into()),
+        }
+        i += 1;
+    }
+    let model = model.ok_or("serve needs --model")?;
+    let config = config.ok_or("serve needs --config")?;
+    let tts = Tts::new(fs::read(model)?, &fs::read_to_string(config)?)?;
+    crate::serve::run(tts, &bind)?;
+    Ok(())
+}
+
 /// Parse-only helper for tests.
 pub fn parse_for_test(args: &[&str]) -> Result<(), String> {
     parse_args(args.iter().map(|s| s.to_string())).map(|_| ())
@@ -234,6 +308,7 @@ mod tests {
         assert_eq!(a.speed, None);
         assert_eq!(a.expressiveness, None);
         assert_eq!(a.volume, None);
+        assert_eq!(a.pitch, None);
     }
 
     #[test]
@@ -244,6 +319,8 @@ mod tests {
             "--expressiveness=0.2",
             "--volume",
             "0.5",
+            "--pitch",
+            "1.2",
             "--lexicon",
             "words.json",
             "voice.onnx",
@@ -255,6 +332,7 @@ mod tests {
         assert_eq!(a.speed, Some(1.2));
         assert_eq!(a.expressiveness, Some(0.2));
         assert_eq!(a.volume, Some(0.5));
+        assert_eq!(a.pitch, Some(1.2));
         assert_eq!(a.lexicon.as_deref(), Some("words.json"));
         assert_eq!(a.out, "-");
     }

@@ -45,11 +45,12 @@ const handle = {
     tts = next;
     postMessage({ type: "ready", build, sampleRate: tts.sampleRate });
   },
-  async speak({ id, text, speed, expressiveness, volume, singlish }) {
+  async speak({ id, text, speed, expressiveness, volume, pitch, singlish }) {
     current = id;
     tts.speed = speed;
     tts.expressiveness = expressiveness;
     tts.volume = volume ?? 1;
+    tts.pitch = pitch ?? 1;
     tts.singlish = !!singlish;
     const count = tts.sentenceCount(text);
     const sentences = Array.from({ length: count }, (_, i) => tts.sentenceText(text, i));

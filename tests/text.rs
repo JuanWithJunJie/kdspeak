@@ -232,6 +232,19 @@ fn emails_urls_and_phones() {
     assert!(url.contains("එච් ටී ටී පී එස්"), "{url}");
     assert_eq!(said("077-123-4567"), "බින්දුව හත හත එක දෙක තුන හතර පහ හය හත");
     assert_eq!(said("අම්මා-තාත්තා"), "අම්මා තාත්තා");
+    let bare = said("www.example.lk");
+    assert!(bare.contains("ඩබ්ලිව්"), "{bare}");
+    assert!(bare.contains("ඊ"), "{bare}");
+    assert!(!bare.contains("www"), "{bare}");
+    assert_eq!(
+        Normalizer::default().tokens("www.example.lk").1,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        said("+94 77 123 4567"),
+        "ප්ලස් නවය හතර හත හත එක දෙක තුන හතර පහ හය හත"
+    );
+    assert_eq!(said("3 + 4"), "තුන එකතු කිරීම හතර");
 }
 
 #[test]
@@ -240,6 +253,7 @@ fn fractions_ranges_and_math() {
     assert_eq!(said("3/4"), "තුන්කාල්");
     assert_eq!(said("2/5"), "දෙක බෙදීම පහ");
     assert_eq!(said("10-20"), "දහයේ සිට විස්ස දක්වා");
+    assert_eq!(said("10-20-30"), "දහය විස්ස තිහ");
     assert_eq!(said("2026-12-26"), "දෙදහස් විසිහය දෙසැම්බර් විසිහයවෙනිදා");
     assert_eq!(said("3 × 4"), "තුන ගුණ කිරීම හතර");
     assert_eq!(said("-5"), "ඍණ පහ");
@@ -300,6 +314,40 @@ fn short_comma_stays_in_sentence() {
     assert_eq!(plan.len(), 1);
     assert!(plan[0].iter().any(|t| matches!(t, Token::Mark(','))));
     assert_eq!(COMMA_PAUSE_MS, 120);
+}
+
+#[test]
+fn pitch_defaults_leave_audio_unchanged() {
+    use kdspeak::engine::{pitch_shift, shift_pitch};
+    assert_eq!(pitch_shift(1.0), 0.0);
+    assert!((pitch_shift(2.0) - 2.0f32.ln()).abs() < 1e-6);
+    let audio = [0.0, 0.5, 0.0, -0.5, 0.0];
+    assert_eq!(shift_pitch(&audio, 1.0), audio);
+    let raised = shift_pitch(&audio, 1.5);
+    assert_eq!(raised.len(), audio.len());
+
+    let sample_rate = 22050.0f32;
+    let freq = 180.0f32;
+    let sine: Vec<f32> = (0..sample_rate as usize)
+        .map(|i| (2.0 * std::f32::consts::PI * freq * i as f32 / sample_rate).sin())
+        .collect();
+    let crossings = |samples: &[f32]| {
+        samples
+            .windows(2)
+            .filter(|pair| (pair[0] < 0.0) != (pair[1] < 0.0))
+            .count()
+    };
+    let base = crossings(&sine[2000..sine.len() - 2000]) as f32;
+    for pitch in [0.7f32, 1.4] {
+        let shifted = shift_pitch(&sine, pitch);
+        assert_eq!(shifted.len(), sine.len());
+        let got = crossings(&shifted[2000..shifted.len() - 2000]) as f32;
+        let ratio = got / base;
+        assert!(
+            (ratio - pitch).abs() < 0.08,
+            "pitch {pitch} changed frequency by {ratio}"
+        );
+    }
 }
 
 #[test]

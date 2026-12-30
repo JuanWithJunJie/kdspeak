@@ -39,6 +39,8 @@ pub struct Tts {
     pub expressiveness: Option<f32>,
     /// Speaker index for multi-speaker voices. Single-speaker voices use 0.
     pub voice: i32,
+    /// 1.0 = unchanged. tiny-voca maps this onto `pitch_shift`; Piper uses a duration-preserving pitch shift.
+    pub pitch: f32,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -115,6 +117,7 @@ impl Tts {
             volume: 1.0,
             expressiveness: None,
             voice: 0,
+            pitch: 1.0,
         })
     }
 
@@ -246,7 +249,10 @@ impl Tts {
                         NdTensor::from_data([1], vec![self.voice]).into(),
                     ),
                     (self.node("speed")?, one(speed).into()),
-                    (self.node("pitch_shift")?, one(0.0).into()),
+                    (
+                        self.node("pitch_shift")?,
+                        one(pitch_shift(self.pitch)).into(),
+                    ),
                     (self.node("pitch_range")?, one(1.0).into()),
                 ])
             }
@@ -279,6 +285,10 @@ impl Tts {
                 .iter_mut()
                 .for_each(|v| *v = (*v * volume).clamp(-1.0, 1.0));
         }
+        // Piper has no pitch input. Resample, then stretch back to the original length.
+        if matches!(self.kind, Kind::Piper { .. }) {
+            audio = shift_pitch(&audio, self.pitch);
+        }
         Ok(audio)
     }
 
@@ -292,6 +302,120 @@ impl Tts {
         }
         Ok(out)
     }
+}
+
+/// tiny-voca `pitch_shift` is added to log F0. `ln(pitch)` keeps 1.0 unchanged.
+pub fn pitch_shift(pitch: f32) -> f32 {
+    pitch.clamp(0.5, 2.0).ln()
+}
+
+/// Raise or lower pitch while keeping duration.
+///
+/// Piper has no pitch input. The waveform is time-stretched with WSOLA, which
+/// keeps pitch, and then resampled back to the original length, which moves
+/// pitch by the requested factor. Formants move with the pitch.
+pub fn shift_pitch(audio: &[f32], pitch: f32) -> Vec<f32> {
+    let pitch = pitch.clamp(0.5, 2.0);
+    if audio.is_empty() || (pitch - 1.0).abs() < 0.001 {
+        return audio.to_vec();
+    }
+    let stretched = time_stretch(audio, pitch);
+    resample(&stretched, audio.len())
+}
+
+/// Change duration by factor while keeping pitch, using waveform-similarity
+/// overlap-add. A factor above 1 makes the audio longer.
+fn time_stretch(audio: &[f32], factor: f32) -> Vec<f32> {
+    let n = audio.len();
+    if n < 128 || (factor - 1.0).abs() < 0.001 {
+        return audio.to_vec();
+    }
+    let frame = if n >= 2048 { 1024 } else { (n / 2).max(128) };
+    let hop_s = (frame / 2).max(1);
+    let hop_a = hop_s as f32 / factor;
+    let search = 256usize;
+    let window: Vec<f32> = (0..frame)
+        .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (frame - 1) as f32).cos())
+        .collect();
+    let out_len = ((n as f32) * factor).round().max(1.0) as usize;
+    let mut out = vec![0.0f32; out_len + frame];
+    let mut norm = vec![0.0f32; out_len + frame];
+    let mut pos_out = 0usize;
+    let mut prev_in = 0usize;
+    let mut k = 0usize;
+    while pos_out < out_len {
+        let target = (k as f32 * hop_a).round() as usize;
+        let best = if k == 0 {
+            0
+        } else {
+            let lo = target.saturating_sub(search);
+            let hi = (target + search).min(n.saturating_sub(1));
+            let overlap = frame.saturating_sub(hop_s);
+            let mut best = target.min(n.saturating_sub(1));
+            let mut best_score = f32::NEG_INFINITY;
+            let mut cand = lo;
+            while cand <= hi {
+                let mut score = 0.0f32;
+                let mut i = 0usize;
+                while i < overlap {
+                    let a_idx = prev_in + hop_s + i;
+                    let b_idx = cand + i;
+                    if a_idx >= n || b_idx >= n {
+                        break;
+                    }
+                    score += audio[a_idx] * audio[b_idx];
+                    i += 4;
+                }
+                if score > best_score {
+                    best_score = score;
+                    best = cand;
+                }
+                cand += 2;
+            }
+            best
+        };
+        for (i, &w) in window.iter().enumerate() {
+            let src = best + i;
+            let dst = pos_out + i;
+            if src >= n || dst >= out.len() {
+                break;
+            }
+            out[dst] += audio[src] * w;
+            norm[dst] += w;
+        }
+        prev_in = best;
+        pos_out += hop_s;
+        k += 1;
+    }
+    (0..out_len)
+        .map(|i| {
+            if norm[i] > 1e-6 {
+                out[i] / norm[i]
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+fn resample(input: &[f32], out_len: usize) -> Vec<f32> {
+    if input.is_empty() || out_len == 0 {
+        return Vec::new();
+    }
+    if input.len() == 1 || out_len == 1 {
+        return vec![input[0]; out_len];
+    }
+    let scale = (input.len() - 1) as f32 / (out_len - 1) as f32;
+    (0..out_len)
+        .map(|i| {
+            let src = i as f32 * scale;
+            let j = src.floor() as usize;
+            let frac = src - j as f32;
+            let a = input[j.min(input.len() - 1)];
+            let b = input[(j + 1).min(input.len() - 1)];
+            a + (b - a) * frac
+        })
+        .collect()
 }
 
 /// Scale PCM samples by `volume`, clamped to 0.0–2.0. Used by tests and callers

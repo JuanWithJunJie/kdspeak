@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KDSpeak options</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  button { font: inherit; min-height: 44px; padding: 6px 16px; }
+  #status { min-height: 1.5em; }
+</style>
+<h1>KDSpeak</h1>
+<p>This extension speaks selected text on your device. The only network request is the one-time Dilu voice download you start here.</p>
+<p><button id="download" type="button">Download Dilu voice</button></p>
+<p id="status" role="status"></p>
+<script type="module" src="options.js"></script>
+</html>

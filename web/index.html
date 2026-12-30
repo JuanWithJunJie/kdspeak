@@ -38,10 +38,23 @@
   #lines li { padding: 6px 10px; border-radius: 6px }
   #lines li.now { background: var(--mark); color: var(--ink); font-weight: 600 }
   .hint { margin: 8px 0 0; color: var(--soft); font-size: 15px }
+  select { flex: 1 1 180px; min-width: 0; max-width: 100%; min-height: 44px; padding: 6px 12px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 8px }
+  #samples button { padding: 6px 12px }
 </style>
 <main>
   <h1>KDSpeak <small style="font-size:18px;font-weight:400;color:var(--soft)">· සිංහල හඬ</small></h1>
   <textarea id="text" aria-label="කියවන්න ඕන පෙළ">ආයුබෝවන්! මම සිංහලෙන් කතා කරනවා. අද උදේ 7.30 ට කුරුණෑගල බස් එකේ සෙනඟ 45 ක් හිටියා.</textarea>
+  <div class="row" id="samples">
+    <button type="button" data-sample="ආයුබෝවන්! සුබ උදෑසනක්.">ආචාරය</button>
+    <button type="button" data-sample="රු. 1,250.50 ක් ගෙවන්න. අද උදේ 7.30 ට එන්න.">මුදල් සහ වේලාව</button>
+    <button type="button" data-sample="2026-12-26 රැස්වීම තියෙනවා.">දිනය</button>
+    <button type="button" data-sample="ඔයාට කොහොමද? අද එන්න පුළුවන්ද?">ප්‍රශ්නය</button>
+    <button type="button" data-sample="YouTube එකේ video එක බලන්න. මගේ phone එකේ WhatsApp තියෙනවා.">සිංහල සහ English</button>
+  </div>
+  <p class="hint">නියැදියක් තේරුවොත් පෙළ පෙට්ටිය පිරෙනවා. කියවන්න බොත්තම ඔබන්න.</p>
+  <div class="row">
+    <label>Voice <select id="voice" aria-label="Voice"></select></label>
+  </div>
   <div class="row">
     <button class="main" id="speak" disabled>කියවන්න</button>
     <button id="pause" disabled>නවත්වා තබන්න</button>
@@ -53,6 +66,7 @@
     <label>වේගය <input id="speed" type="range" min="0.6" max="1.6" step="0.05" value="1" aria-valuetext="1"><span class="value" id="speedValue">1</span></label>
     <label>හැඟීම <input id="mood" type="range" min="0" max="1" step="0.05" value="0.5" aria-valuetext="0.5"><span class="value" id="moodValue">0.5</span></label>
     <label>ශබ්දය <input id="volume" type="range" min="0" max="1.5" step="0.05" value="1" aria-valuetext="1"><span class="value" id="volumeValue">1</span></label>
+    <label>පිච් <input id="pitch" type="range" min="0.7" max="1.4" step="0.05" value="1" aria-valuetext="1"><span class="value" id="pitchValue">1</span></label>
   </div>
   <label class="row"><input id="singlish" type="checkbox"> Singlish (romanised Sinhala) කියවන්න</label>
   <p id="status" role="status" aria-live="polite"></p>
@@ -75,7 +89,7 @@
   </details>
   <details>
     <summary>වෙනත් voice එකක්</summary>
-    <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න.</p>
+    <p>Piper හෝ සිංහලට train කළ tiny-voca voice එකක <code>.onnx</code> සහ <code>.json</code> files දෙකම එකවර තෝරන්න. ඉහත ලැයිස්තුවේ තියෙන්නේ MIT බලපත්‍රය තහවුරු කළ voices පමණයි.</p>
     <input id="files" type="file" multiple accept=".onnx,.json" aria-label="voice files">
   </details>
   <details>
@@ -85,9 +99,23 @@
   </details>
 </main>
 <script type="module">
-  // Dilu: Sinhala female Piper voice, MIT licence. Host your own copy for production.
-  const base = "https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-dilu-medium.onnx";
+  // Built-in voices whose model cards list an MIT licence. Host your own copy for production.
+  const VOICES = {
+    dilu: {
+      label: "Dilu (MIT)",
+      model: "https://huggingface.co/chaturadilan/dilu-tts/resolve/main/onnx/si_LK-dilu-medium.onnx",
+    },
+    sinhala: {
+      label: "Sinhala medium (MIT)",
+      model: "https://huggingface.co/chan4lk/piper-tts-sinhala/resolve/main/si_LK-sinhala-medium.onnx",
+    },
+    ashoka: {
+      label: "Ashoka (MIT)",
+      model: "https://huggingface.co/unicef/piper-si_LK-ashoka-medium/resolve/main/si_LK-ashoka-medium.onnx",
+    },
+  };
   const STORE = "kdspeak-lexicon";
+  const VOICE_STORE = "kdspeak-voice";
   const $ = (id) => document.getElementById(id);
   const worker = new Worker("./worker.js", { type: "module" });
   let context, rate, build, id = 0, playAt = 0, sources = [], clips = [], pauses = [], spent = 0, wavUrl = "", ready = false, paused = false, marks = [], follow = 0, lastStatus = "", beforePause = "";
@@ -104,6 +132,28 @@
   showValue($("speed"), $("speedValue"));
   showValue($("mood"), $("moodValue"));
   showValue($("volume"), $("volumeValue"));
+  showValue($("pitch"), $("pitchValue"));
+  const voiceSelect = $("voice");
+  for (const [id, voice] of Object.entries(VOICES)) {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = voice.label;
+    voiceSelect.append(option);
+  }
+  const savedVoice = localStorage.getItem(VOICE_STORE);
+  if (savedVoice && VOICES[savedVoice]) voiceSelect.value = savedVoice;
+  const loadChosenVoice = () => {
+    const voice = VOICES[voiceSelect.value] || VOICES.dilu;
+    localStorage.setItem(VOICE_STORE, voiceSelect.value in VOICES ? voiceSelect.value : "dilu");
+    load(voice.model, voice.model + ".json");
+  };
+  voiceSelect.onchange = loadChosenVoice;
+  $("samples").onclick = (event) => {
+    const button = event.target.closest("button[data-sample]");
+    if (!button) return;
+    $("text").value = button.dataset.sample;
+    $("text").focus();
+  };
   const readStore = () => {
     try {
       const words = JSON.parse(localStorage.getItem(STORE) || "{}");
@@ -303,7 +353,7 @@
     $("player").hidden = true;
     $("stop").disabled = false;
     $("pause").disabled = false;
-    worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value, singlish: $("singlish").checked });
+    worker.postMessage({ type: "speak", id, text: $("text").value, speed: +$("speed").value, expressiveness: +$("mood").value, volume: +$("volume").value, pitch: +$("pitch").value, singlish: $("singlish").checked });
   };
   $("pause").onclick = async () => {
     if (!context || $("pause").disabled) return;
@@ -405,6 +455,6 @@
   });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   renderTaught();
-  load(base, base + ".json");
+  loadChosenVoice();
 </script>
 </html>

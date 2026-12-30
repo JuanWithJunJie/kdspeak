@@ -31,7 +31,7 @@ cargo install wasm-bindgen-cli --version 0.2.131
 ./build.sh
 ```
 
-This writes `web/relaxed`, `web/simd` and `web/basic`. Please commit the rebuilt files so the live demo stays in sync with the source.
+This writes `web/relaxed`, `web/simd` and `web/basic`. Please commit the rebuilt files so the live demo stays in sync with the source. Each `.wasm` file must stay at or under 5,000,000 bytes; `python3 scripts/check_wasm_size.py` checks that budget.
 
 The WASM GitHub Actions job rebuilds with Rust 1.94.0 and `wasm-bindgen` 0.2.131, then fails if the output differs from the committed files. `build.sh` sets `CARGO_INCREMENTAL=0`, `SOURCE_DATE_EPOCH=0`, and remaps source paths so a rebuild on the same toolchain can be compared byte for byte. If a local rebuild differs, check `rustc --version` and `wasm-bindgen --version` before changing the committed files.
 
@@ -48,7 +48,7 @@ echo '[["ආයුබෝවන්", "ˈaːjubˌoːwən"]]' | cargo run --release
 1. Look through the [open issues](https://github.com/kdjayakody/kdspeak/issues), especially those labeled `good first issue`, or open a new issue to discuss a larger change.
 2. Keep each pull request focused on one change.
 3. Add or update tests in `tests/` when you change the normalizer or the phoneme rules.
-4. Run `cargo fmt --all -- --check`, `cargo clippy --release --all-targets -- -D warnings` and `cargo test --release` and make sure they pass.
+4. Run `cargo fmt --all -- --check`, `cargo clippy --release --all-targets -- -D warnings` and `cargo test --release` and make sure they pass. If you change the browser engine, also run `node js/check.mjs` and `python3 scripts/check_wasm_size.py`.
 5. Describe what changed and why in plain language.
 
 ## Reporting pronunciation problems

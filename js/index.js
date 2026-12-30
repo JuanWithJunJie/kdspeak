@@ -52,6 +52,7 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
         speed: options.speed ?? 1,
         volume: options.volume ?? 1,
         expressiveness: options.expressiveness ?? 0.5,
+        pitch: options.pitch ?? 1,
         singlish: !!options.singlish,
       });
       return id;

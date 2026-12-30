@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "KDSpeak",
+  "version": "0.1.0",
+  "description": "Speak selected Sinhala text offline with KDSpeak.",
+  "action": {
+    "default_title": "KDSpeak",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_page": "options.html",
+  "permissions": ["contextMenus", "offscreen", "storage"],
+  "host_permissions": ["https://huggingface.co/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
