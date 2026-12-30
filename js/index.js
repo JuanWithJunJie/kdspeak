@@ -14,20 +14,67 @@ export async function createEngine({ model, config, wasmBase = "../web" }) {
   return new wasm.KDSpeak(bytes, config);
 }
 
+function joinSpeech(chunks, pauses, sampleRate) {
+  const gaps = chunks.map((_, i) => Math.round(sampleRate * ((pauses[i] ?? 220) / 1000)));
+  const size = chunks.reduce((n, clip, i) => n + clip.length + gaps[i], 0);
+  const out = new Float32Array(size);
+  let at = 0;
+  chunks.forEach((clip, i) => {
+    out.set(clip, at);
+    at += clip.length + gaps[i];
+  });
+  return out;
+}
+
 export function createWorkerClient(workerUrl = "../web/worker.js") {
   const worker = new Worker(workerUrl, { type: "module" });
-  return {
+  let nextId = 1;
+  let sampleRate = 22050;
+  worker.addEventListener("message", ({ data }) => {
+    if (data?.type === "ready" && data.sampleRate) sampleRate = data.sampleRate;
+  });
+  const client = {
+    get sampleRate() {
+      return sampleRate;
+    },
     load(model, config) {
       worker.postMessage({ type: "load", model, config });
     },
     speak(text, options = {}) {
+      const id = options.id ?? nextId++;
       worker.postMessage({
         type: "speak",
-        id: Date.now(),
+        id,
         text,
         speed: options.speed ?? 1,
         volume: options.volume ?? 1,
         expressiveness: options.expressiveness ?? 0.5,
+        singlish: !!options.singlish,
+      });
+      return id;
+    },
+    synthesize(text, options = {}) {
+      return new Promise((resolve, reject) => {
+        const chunks = [];
+        const pauses = [];
+        const id = client.speak(text, options);
+        const onMessage = ({ data: m }) => {
+          if (m.id && m.id !== id) return;
+          if (m.type === "audio") {
+            chunks.push(m.audio);
+            pauses.push(m.pause ?? 220);
+            options.onChunk?.(m.audio, m.pause ?? 220);
+          }
+          if (m.type === "error") {
+            worker.removeEventListener("message", onMessage);
+            reject(new Error(m.message));
+          }
+          if (m.type === "done") {
+            worker.removeEventListener("message", onMessage);
+            resolve(joinSpeech(chunks, pauses, sampleRate));
+          }
+        };
+        worker.addEventListener("message", onMessage);
       });
     },
     addWord(word, sinhala) {
@@ -35,6 +82,9 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
     },
     removeWord(word) {
       worker.postMessage({ type: "removeWord", word });
+    },
+    setSinglish(on) {
+      worker.postMessage({ type: "setSinglish", on: !!on });
     },
     stop() {
       worker.postMessage({ type: "stop" });
@@ -46,4 +96,5 @@ export function createWorkerClient(workerUrl = "../web/worker.js") {
       worker.onmessage = ({ data }) => handler(data);
     },
   };
+  return client;
 }

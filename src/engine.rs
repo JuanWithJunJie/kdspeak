@@ -146,6 +146,11 @@ impl Tts {
         self.normalizer.add_word(word, sinhala);
     }
 
+    /// Turn romanised Sinhala (Singlish) reading on or off. Off by default.
+    pub fn set_singlish(&mut self, on: bool) {
+        self.normalizer.singlish = on;
+    }
+
     /// Remove a taught pronunciation, restoring a built-in word if there is one.
     pub fn remove_word(&mut self, word: &str) {
         self.normalizer.remove_word(word);
@@ -157,7 +162,32 @@ impl Tts {
     }
 
     /// Speak one planned sentence and return mono PCM samples.
+    /// In-sentence commas get a short pause even when the sentence is not split.
     pub fn speak(&self, sentence: &[Token]) -> Result<Vec<f32>, String> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        for (i, token) in sentence.iter().enumerate() {
+            let last = i + 1 == sentence.len();
+            if matches!(token, Token::Mark(',')) && !last {
+                if start <= i {
+                    out.extend(self.speak_clause(&sentence[start..=i])?);
+                    let pause = self.sample_rate as usize
+                        * crate::normalize::COMMA_PAUSE_MS as usize
+                        / 1000;
+                    out.extend(std::iter::repeat_n(0.0, pause));
+                }
+                start = i + 1;
+            }
+        }
+        if start < sentence.len() {
+            out.extend(self.speak_clause(&sentence[start..])?);
+        } else if out.is_empty() {
+            out.extend(self.speak_clause(sentence)?);
+        }
+        Ok(out)
+    }
+
+    fn speak_clause(&self, sentence: &[Token]) -> Result<Vec<f32>, String> {
         let speed = self.speed.clamp(0.4, 2.5);
         match &self.kind {
             Kind::Piper {
@@ -290,6 +320,7 @@ pub fn ipa(sentence: &[Token], style: Style) -> String {
                 s.push_str(&g2p::to_ipa(&words));
             }
             Token::Mark('\n') => s.push('.'),
+            Token::Break(_) => {}
             Token::Mark(c) => s.push(*c),
         }
     }
@@ -323,6 +354,7 @@ fn tiny_voca_tokens(
                     after_phone = true;
                 }
             }
+            Token::Break(_) => {}
             Token::Mark(c) => {
                 x.push(id(&c.to_string())?);
                 stress.push(0);

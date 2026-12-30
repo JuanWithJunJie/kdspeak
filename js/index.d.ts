@@ -5,10 +5,12 @@ export interface KDSpeakEngine {
   speed: number;
   volume: number;
   expressiveness: number;
+  singlish: boolean;
   synthesize(text: string): Float32Array;
   sentenceCount(text: string): number;
   speakSentence(text: string, index: number): Float32Array;
   sentencePause(text: string, index: number): number;
+  sentenceText(text: string, index: number): string;
   phonemes(text: string): string;
   skippedWords(text: string): string[];
   addWord(word: string, sinhala: string): void;
@@ -25,19 +27,24 @@ export interface LoadOptions {
 }
 
 export interface SpeakOptions {
+  id?: number;
   speed?: number;
   volume?: number;
   expressiveness?: number;
+  singlish?: boolean;
   onChunk?: (audio: Float32Array, pauseMs: number) => void;
 }
 
 export declare function pickBuild(): WasmBuild;
 export declare function createEngine(options: LoadOptions): Promise<KDSpeakEngine>;
 export declare function createWorkerClient(workerUrl?: string): {
+  readonly sampleRate: number;
   load(model: BufferSource | string, config: string): void;
-  speak(text: string, options?: SpeakOptions): void;
+  speak(text: string, options?: SpeakOptions): number;
+  synthesize(text: string, options?: SpeakOptions): Promise<Float32Array>;
   addWord(word: string, sinhala: string): void;
   removeWord(word: string): void;
+  setSinglish(on: boolean): void;
   stop(): void;
   terminate(): void;
   onMessage(handler: (message: unknown) => void): void;

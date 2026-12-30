@@ -12,6 +12,7 @@ fn said(t: &str) -> String {
         .map(|t| match t {
             Token::Word(w) => w.clone(),
             Token::Mark(c) => c.to_string(),
+            Token::Break(ms) => format!("[{ms}ms]"),
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -204,9 +205,101 @@ fn said_with(n: &Normalizer, t: &str) -> String {
         .map(|t| match t {
             Token::Word(w) => w.clone(),
             Token::Mark(c) => c.to_string(),
+            Token::Break(ms) => format!("[{ms}ms]"),
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[test]
+fn sinhala_digits() {
+    assert_eq!(said("෮"), "අට");
+    assert_eq!(said("෨"), "දෙක");
+    assert_eq!(said("රු. ෧,෨෫෦"), said("රු. 1,250"));
+    assert_eq!(said("෭.෩෦ ට එන්න"), "හතයි තිහට එන්න");
+    assert_eq!(said("෨.෩෦ ට"), "දෙකයි තිහට");
+    assert_eq!(said("෨/෧/෨෦෨෦"), said("2/1/2020"));
+    assert_eq!(said("25%"), "සියයට විසිපහ");
+}
+
+#[test]
+fn emails_urls_and_phones() {
+    let email = said("hello@kdspeak.lk");
+    assert!(email.contains("ඇට්"), "{email}");
+    assert!(email.contains("ඩොට්"), "{email}");
+    assert!(!email.contains("hello"), "{email}");
+    let url = said("https://example.com/si");
+    assert!(url.contains("එච් ටී ටී පී එස්"), "{url}");
+    assert_eq!(said("077-123-4567"), "බින්දුව හත හත එක දෙක තුන හතර පහ හය හත");
+    assert_eq!(said("අම්මා-තාත්තා"), "අම්මා තාත්තා");
+}
+
+#[test]
+fn fractions_ranges_and_math() {
+    assert_eq!(said("1/2"), "අඩ");
+    assert_eq!(said("3/4"), "තුන්කාල්");
+    assert_eq!(said("2/5"), "දෙක බෙදීම පහ");
+    assert_eq!(said("10-20"), "දහයේ සිට විස්ස දක්වා");
+    assert_eq!(said("2026-12-26"), "දෙදහස් විසිහය දෙසැම්බර් විසිහයවෙනිදා");
+    assert_eq!(said("3 × 4"), "තුන ගුණ කිරීම හතර");
+    assert_eq!(said("-5"), "ඍණ පහ");
+}
+
+#[test]
+fn ssml_subset() {
+    let tokens = Normalizer::default()
+        .tokens(r#"<speak>ආයුබෝවන්<break time="400ms"/>මම</speak>"#)
+        .0;
+    assert!(tokens.iter().any(|t| matches!(t, Token::Break(400))));
+    let plan = sentences(tokens);
+    assert_eq!(pause_ms(&plan[0]), 400);
+    assert_eq!(
+        said(r#"<speak><say-as interpret-as="characters">ab</say-as></speak>"#),
+        "ඒ බී"
+    );
+    assert_eq!(
+        said(r#"<speak><say-as interpret-as="cardinal">12</say-as></speak>"#),
+        "දොළහ"
+    );
+    assert_eq!(
+        said(r#"<speak><sub alias="කොළඹ">Colombo</sub></speak>"#),
+        "කොළඹ"
+    );
+    assert_eq!(said("ආයුබෝවන්"), "ආයුබෝවන්");
+    let _ = Normalizer::default().tokens("<speak><break");
+}
+
+#[test]
+fn singlish_is_optional() {
+    let mut n = Normalizer::default();
+    assert_eq!(n.tokens("ayubowan").1, ["ayubowan"]);
+    n.singlish = true;
+    assert_eq!(said_with(&n, "ayubowan"), "ආයුබෝවන්");
+    for (latin, sinhala) in [
+        ("kohomada", "කොහොමද"),
+        ("mama", "මම"),
+        ("oya", "ඔයා"),
+        ("api", "අපි"),
+        ("hari", "හරි"),
+        ("naha", "නැහැ"),
+        ("ow", "ඔව්"),
+        ("mokada", "මොකද"),
+        ("koheda", "කොහෙද"),
+        ("gedara", "ගෙදර"),
+        ("sthuthi", "ස්තූතියි"),
+        ("bohoma", "බොහොම"),
+    ] {
+        assert_eq!(said_with(&n, latin), sinhala);
+    }
+    assert_eq!(said_with(&n, "YouTube"), "යූටියුබ්");
+}
+
+#[test]
+fn short_comma_stays_in_sentence() {
+    let plan = sentences(Normalizer::default().tokens("ආයුබෝවන්, මම.").0);
+    assert_eq!(plan.len(), 1);
+    assert!(plan[0].iter().any(|t| matches!(t, Token::Mark(','))));
+    assert_eq!(COMMA_PAUSE_MS, 120);
 }
 
 #[test]
